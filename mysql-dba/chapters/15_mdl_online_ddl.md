@@ -20,7 +20,7 @@
 | ALTER TABLE | `SHARED_UPGRADABLE` を取ってから、定義を切り替える瞬間に `EXCLUSIVE` |
 | DROP TABLE | `EXCLUSIVE` |
 
-`SHARED_READ` と `SHARED_WRITE` は互いにぶつからないし、ALTER の `SHARED_UPGRADABLE` ともぶつからない。だから、ふだんの読み書きは MDL で待つことはない。ただし `SHARED_` の付くものでも、ぶつかる組み合わせがある。`SHARED_UPGRADABLE` 同士はぶつかるので、同じテーブルの ALTER は1つずつ進む。`LOCK TABLES … READ` が取る `SHARED_READ_ONLY` と、COPY の ALTER がデータを写している間に取る `SHARED_NO_WRITE` は、書き込みの `SHARED_WRITE` とぶつかる（読むのは止めない）。`EXCLUSIVE` は、ほかのどの MDL とも一緒には持てない。
+`SHARED_READ` と `SHARED_WRITE` は互いにぶつからないし、ALTER の `SHARED_UPGRADABLE` ともぶつからない。だから、ふだんの読み書きが MDL で待たされることはない。ただし `SHARED_` の付くものでも、ぶつかる組み合わせがある。`SHARED_UPGRADABLE` 同士はぶつかるので、同じテーブルの ALTER は1つずつ進む。`LOCK TABLES … READ` が取る `SHARED_READ_ONLY` と、COPY の ALTER がデータを写している間に取る `SHARED_NO_WRITE` は、書き込みの `SHARED_WRITE` とぶつかる（読むのは止めない）。`EXCLUSIVE` は、ほかのどの MDL とも一緒には持てない。
 
 大事なのは、MDL を **トランザクションが終わるまで持ち続ける** こと。SELECT が終わっても、そのトランザクションがコミットかロールバックをするまで、`SHARED_READ` を手放さない。MDL はサーバー層の仕組みで（[01章](01_overview.md)）、InnoDB の行ロックとは別物。`performance_schema.metadata_locks` で見られる。
 
@@ -81,12 +81,12 @@ ALTER TABLE は、やることによって、かかる時間と、その間に�
 
 ### gh-ost と pt-online-schema-change
 
-大きいテーブルで、`INSTANT` ではできず、`INPLACE` や `COPY` だと影響が大きすぎる変更には、外部の道具を使うことがある。どちらも「新しい定義のテーブルを別に作って、少しずつ行をコピーして、最後に名前を入れ替える」という考え方になっている。違いは、コピーしている間に元のテーブルに来た変更を、どうやって追いかけるか。
+大きいテーブルで、`INSTANT` ではできず、`INPLACE` や `COPY` だと影響が大きすぎる変更には、外部の道具（gh-ost や pt-online-schema-change）を使うことがある。どちらも「新しい定義のテーブルを別に作って、少しずつ行をコピーして、最後に名前を入れ替える」という考え方になっている。違いは、コピーしている間に元のテーブルに来た変更を、どうやって追いかけるか。
 
 - **pt-online-schema-change**: 元のテーブルにトリガーを付けて、変更があるたびに新しいテーブルにも同じ変更をする
 - **gh-ost**: トリガーを使わずに、**binlog を読んで** 変更を追いかける。レプリカのふりをして binlog を受け取る、という点で、第5部の CDC と同じ仕組みになっている
 
-どちらも、最後の名前の入れ替え（RENAME）では、短く `EXCLUSIVE` の MDL を取る。長いトランザクションへの注意は同じように要る。
+どちらも、最後の名前の入れ替え（RENAME）では、短く `EXCLUSIVE` の MDL を取る。だから、長いトランザクションには、同じように注意が要る。
 
 ## 手を動かして確かめる
 
@@ -271,7 +271,7 @@ DROP DATABASE dba15;
 - **Aurora 独自の高速 DDL**: Aurora MySQL v2 には、「ラボモード」で使える独自の高速 DDL があった。v3 ではラボモードがなくなって、MySQL 8.0 の INSTANT DDL に置き換わっている。古い記事で「Aurora の高速 DDL」と書いてあったら、v2 の話だと思って読む
 - **binlog のレプリカ**: Blue/Green デプロイなど binlog のレプリケーションを使っているときは、DDL がグリーン側でも同じ時間かかって遅れる（[30章](30_replication.md)・[32章](32_upgrade.md)）
 
-- **8.4 互換版**: 同じ。AWS は、8.4 互換版は最新の v3 と同じ Aurora の機能を持つ、としている（違うのは例外の一覧にあるものだけ。[00章](00_setup.md)）
+- **8.4 互換版**: 同じ。AWS のドキュメントによると、8.4 互換版は最新の v3 と同じ Aurora の機能を持つ（違うのは例外の一覧にあるものだけ。[00章](00_setup.md)）
 
 ### 業務の Aurora で見てみるなら
 

@@ -26,7 +26,7 @@ flowchart LR
 ```
 
 - CDC のツールは、レプリカと同じように、`REPLICATION SLAVE` の権限を持つユーザーでソースに繋いで、「この GTID の集まりより後を送って」と頼む（[30章](30_replication.md)の自動位置合わせと同じ）。ソースからは、ふつうのレプリカと見分けがつかない。`SHOW PROCESSLIST` にも、ダンプスレッドとして出る
-- 違うのは、受け取った後。レプリカは変更を自分のテーブルにやり直すけれど、CDC のツールは、行のイベント（変える前と後の行。[21章](21_binlog_events.md)）を「この表のこの行が、こう変わった」という記録に作り直して、別のシステムに渡す
+- 違うのは、受け取った後。レプリカは変更を自分のテーブルにやり直すけれど、CDC のツールは、行のイベント（変える前と後の行。[21章](21_binlog_events.md)）を「このテーブルのこの行が、こう変わった」という記録に作り直して、別のシステムに渡す
 - レプリカと同じく、サーバーの番号（`server_id`）を名乗る。ほかのレプリカや CDC のツールと重ならないようにする
 
 ### 要る設定と権限
@@ -44,7 +44,7 @@ flowchart LR
 | | `SHOW DATABASES` | スナップショットのときに、データベースの一覧を見る（Debezium） |
 | | `RELOAD`、`LOCK TABLES` | スナップショットのときに、読み取りのロックをかける |
 
-この環境の `cdc` ユーザーには、この権限を付けてある。
+この環境の `cdc` ユーザーには、これらの権限を付けてある。
 
 ### スナップショットと、その後の変更をつなぐ
 
@@ -54,7 +54,7 @@ binlog には、ある時点から後の変更しかない。それより前か�
 
 1. `FLUSH TABLES WITH READ LOCK` で、全部の書き込みを一瞬止める
 2. 今の GTID の集まり（`@@gtid_executed`）を記録する。これが境目になる
-3. `START TRANSACTION WITH CONSISTENT SNAPSHOT` で、その瞬間の読み取りの視点を作る（MVCC。[13章](13_undo_mvcc.md)）
+3. `START TRANSACTION WITH CONSISTENT SNAPSHOT` で、その瞬間の読み取りの視点を作る（MVCC の読み取りビュー。[13章](13_undo_mvcc.md)）
 4. `UNLOCK TABLES` で、書き込みを再開させる。止めていたのはここまで
 5. 作った視点から、テーブルを全部読む。時間がかかっても、見えるのは境目の時点のデータだけ
 6. 読み終えたら、記録した GTID の集まりより後の変更を、binlog から受け取る
@@ -86,7 +86,7 @@ CDC のツールは、受け取った変更を流し終えるたびに、「ど�
 
 **予想:** CDC のふりをして binlog を受け取っている間に、ソースで INSERT、UPDATE、DELETE をする。どんな形で届く？ ソースから、この接続はどう見える？
 
-ターミナルを2つ使う。1つ目で、今の GTID の集まりより後を受け取り続ける。`stream.sh` は、`cdc` ユーザーで、`mysqlbinlog` をレプリカのふりで繋いで、指定した秒数のあいだ binlog を受け取って表示する。
+ターミナルを2つ使う。1つ目で、今の GTID の集まりより後を受け取り続ける。`stream.sh` は、`mysqlbinlog` を `cdc` ユーザーで、レプリカのふりをして繋ぐ。そして、指定した秒数のあいだ binlog を受け取って表示する。
 
 ```bash
 make sh
@@ -176,7 +176,7 @@ ERROR: Got error reading packet from server: Cannot replicate because the source
 
 `id` が 10 と 11 の INSERT を書いた binlog は、もう消えている。レプリカと同じで、続きがないので読めない（[31章](31_replication_trouble.md)の 1236）。こうなったら、スナップショットから取り直す。
 
-ファイルの名前を渡したほうは、エラーにならずに、そのファイルの中身を読み始める。消えた分（`id` が 10 と 11 の INSERT）は、黙って飛ばされている。CDC の下流からは、その変更がなかったように見える。`stream.sh` がファイルの名前を空にして渡しているのは、このためで、空ならソースが GTID の集まりを見て、どのファイルから送るかを決めて、足りなければエラーにする。
+ファイルの名前を渡したほうは、エラーにならずに、そのファイルの中身を読み始める。消えた分（`id` が 10 と 11 の INSERT）は、黙って飛ばされている。CDC の下流からは、その変更がなかったように見える。`stream.sh` がファイルの名前を空にして渡しているのは、このため。空なら、ソースが GTID の集まりを見て、どのファイルから送るかを決めて、足りなければエラーにする。
 
 </details>
 
@@ -216,7 +216,7 @@ DROP DATABASE IF EXISTS dba40;
 
 ### 同じところ
 
-- AWS DMS や Debezium などの CDC のツールは、Aurora のライターに binlog を読む相手として繋ぐ。要る設定（ROW、FULL、保持期間）と、スナップショットとその後の変更をつなぐ考え方は同じ
+- AWS DMS や Debezium などの CDC のツールは、binlog を読む相手として、Aurora のライターに繋ぐ。要る設定（ROW、FULL、保持期間）と、スナップショットとその後の変更をつなぐ考え方は同じ
 - binlog はライターにしかないので、CDC はライターから読む（[30章](30_replication.md)）
 - 最初のスナップショットのつなぎ方も同じ考え方。ただし、RDS や Aurora では `FLUSH TABLES WITH READ LOCK`（全体の読み取りのロック）を使えないので、ツールはテーブルごとのロックなどで代わりにする（[42章](42_debezium.md)の Debezium）
 
@@ -228,10 +228,10 @@ DROP DATABASE IF EXISTS dba40;
 - **ゼロ ETL 統合**: Redshift などへの連携を AWS が自動でする仕組み。スナップショットとその後の変更のつなぎも、AWS の側でやる。Aurora MySQL では、クラスターのパラメータグループに次の値が要る
   - 拡張バイナリログ: `aurora_enhanced_binlog=1`、`binlog_backup=0`、`binlog_replication_globaldb=0`
   - 行の形: `binlog_format=ROW`、`binlog_row_image=FULL`、`binlog_row_metadata=FULL`（MINIMAL のままだと、binlog に列の名前が入らない。[41章](41_mini_cdc.md)の実験1）
-  - 使っていないこと: `binlog_transaction_compression` が ON でない。`binlog_row_value_options` が `PARTIAL_JSON` でない
+  - 使わないもの: `binlog_transaction_compression` を ON にしない。`binlog_row_value_options` を `PARTIAL_JSON` にしない
 - **拡張バイナリログのファイルは、バックアップやクローンに入らない**: 復元したクラスターやクローンでは、元のクラスターの binlog の続きは読めない（[20章](20_binlog_basics.md)）
 
-- **8.4 互換版**: 同じ。AWS は、8.4 互換版は最新の v3 と同じ Aurora の機能を持つ、としている（違うのは例外の一覧にあるものだけ。[00章](00_setup.md)）
+- **8.4 互換版**: 同じ。AWS のドキュメントによると、8.4 互換版は最新の v3 と同じ Aurora の機能を持つ（違うのは例外の一覧にあるものだけ。[00章](00_setup.md)）
 
 ### 業務の Aurora で見てみるなら
 
@@ -271,7 +271,7 @@ FROM information_schema.PROCESSLIST WHERE COMMAND LIKE 'Binlog Dump%';
 - **レプリカのふり**: CDC のツールが、レプリカと同じやり方でソースに繋いで binlog を受け取ること
 - **スナップショット**: CDC を始めるときに、もとからあるデータを一度全部読むこと
 - **FLUSH TABLES WITH READ LOCK**: 全部のテーブルに読み取りのロックをかけて、書き込みを止める。スナップショットの境目を決めるのに使う
-- **START TRANSACTION WITH CONSISTENT SNAPSHOT**: その瞬間の読み取りの視点を、すぐに作るトランザクションの始め方
+- **START TRANSACTION WITH CONSISTENT SNAPSHOT**: トランザクションの始め方の1つ。その瞬間の読み取りの視点を、すぐに作る
 - **オフセット**: CDC のツールが保存しておく「どこまで読んだか」（GTID の集まりや、ファイルと位置）
 - **少なくとも1回（at-least-once）**: 変更が漏れずに届く代わりに、同じ変更が2回届くことがある、という約束
 - **冪等**: 同じ変更を何回やり直しても、結果が同じになること

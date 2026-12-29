@@ -63,7 +63,7 @@ make a       # ソースに入る
 
 ポートがほかのものとぶつかるときは、`.env.example` を `.env` にコピーして番号を変える。
 
-データは、ルートの SQL の問題と同じ架空の EC サイトの注文データ（[`../data/`](../data/README.md)）を使う。レプリカは空から始めて、ソースの binlog を全部流し込んで同じ中身になる。
+データは、ルートの SQL の問題と同じ架空の EC サイトの注文データ（[`../data/`](../data/README.md)）を使う。レプリカは空の状態から始めて、ソースの binlog を全部流し込むことで、同じ中身になる。
 
 ## よく使うコマンド
 
@@ -84,8 +84,8 @@ make lint       # 章のファイルの形と、ホストで動くスクリプ�
 
 ## Aurora とバージョン
 
-- 実験は MySQL 8.4 LTS（8.4.13）で動かす。Aurora MySQL には v3（MySQL 8.0 互換）と 8.4 互換版がある。32章だけ 8.0（8.0.46）も使う
-- 8.0 / Aurora v3 とはコマンドの名前が変わったところがある。たとえば `SHOW MASTER STATUS` は `SHOW BINARY LOG STATUS` に、`CHANGE MASTER TO` は `CHANGE REPLICATION SOURCE TO` になった。章の中で注記する
+- 実験は MySQL 8.4 LTS（8.4.13）で動かす。32章だけ 8.0（8.0.46）も使う。Aurora MySQL には v3（MySQL 8.0 互換）と 8.4 互換版がある
+- 8.4 では、8.0 や Aurora v3 とコマンドの名前が変わったところがある。たとえば `SHOW MASTER STATUS` は `SHOW BINARY LOG STATUS` に、`CHANGE MASTER TO` は `CHANGE REPLICATION SOURCE TO` になった。章の中で注記する
 - Aurora はストレージの作りが違う（redo の書き先、リーダーとの同期など）。Docker で再現できるのは普通の MySQL と共通の部分で、違うところは各章の「Aurora ではどうなる？」で扱う
 - EXPLAIN とインデックス設計は [`../rdbms/`](../rdbms/README.md) で扱う。このトラックでは扱わない
 

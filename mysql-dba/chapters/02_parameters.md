@@ -19,7 +19,7 @@ MySQL の中の数字には、大きく2つの種類がある。
 
 ### スコープ: グローバルとセッション
 
-多くのシステム変数は、**グローバルの値**（サーバー全体の値）と **セッションの値**（接続ごとの値）を持っている。セッションの値は、接続した瞬間にグローバルの値からコピーされて、そのあとは別々に動く。
+多くのシステム変数は、**グローバルの値**（サーバー全体の値）と **セッションの値**（接続ごとの値）を持っている。セッションの値は、接続した瞬間にグローバルの値からコピーされる。そのあとは、別々の値になる。
 
 ```text
                        SET GLOBAL long_query_time = 2
@@ -43,11 +43,11 @@ MySQL の中の数字には、大きく2つの種類がある。
 ERROR 1238 (HY000): Variable 'innodb_buffer_pool_chunk_size' is a read only variable
 ```
 
-静的な変数を変えるには、設定ファイルを書き換えて再起動する。どの変数が動的かは、MySQL のマニュアルの各変数の表にある「Dynamic」の欄で分かる。昔は静的だったものが、バージョンが上がって動的になったものもある（`innodb_buffer_pool_size` は 5.7 から、redo ログの大きさの `innodb_redo_log_capacity` は 8.0.30 から、動いている間に変えられる）。
+静的な変数を変えるには、設定ファイルを書き換えて再起動する。どの変数が動的かは、MySQL のマニュアルの各変数の表にある「Dynamic」の欄で分かる。昔は静的だったのが、バージョンが上がって動的になったものもある。`innodb_buffer_pool_size` は 5.7 から、redo ログの大きさを決める `innodb_redo_log_capacity` は 8.0.30 から、動いている間に変えられる。
 
 ### 値の出どころ
 
-MySQL は、起動するときに次の順で値を決める。後から読んだものが勝つ。
+MySQL は、起動するときに次の順で値を決める。後から読んだ値が優先される。
 
 ```mermaid
 flowchart LR
@@ -58,7 +58,7 @@ flowchart LR
   running --> dynamic["SET GLOBAL で変えた値<br/>（DYNAMIC）<br/>再起動すると消える"]
 ```
 
-この環境では、`/etc/my.cnf` が `/etc/mysql/conf.d/` を読み込むようになっていて、そこに `docker/mysql/common.cnf`（`00-common.cnf` として）と、サーバーごとの `src.cnf` などを（`10-server.cnf` として）置いている。
+この環境では、`/etc/my.cnf` が `/etc/mysql/conf.d/` を読み込むようになっている。そこに、`docker/mysql/common.cnf` を `00-common.cnf` という名前で、サーバーごとの `src.cnf` などを `10-server.cnf` という名前で置いている。
 
 今の値がどこから来たかは、`performance_schema.variables_info` で分かる。
 
@@ -72,7 +72,7 @@ flowchart LR
 
 設定ファイルを見ても、動いている値がそのとおりとは限らない。「ファイルにはこう書いてあるのに、なぜか違う値になっている」ときは、まずこのテーブルを見る。
 
-なお、設定ファイルの項目（オプション）とシステム変数は、ほぼ同じ名前だけれど、完全に同じものではない。たとえば `log_bin = binlog` は「binlog のファイル名を binlog にして有効にする」というオプションで、システム変数の `log_bin` は「有効かどうか」を表す読み取り専用の値。`variables_info` では、後者は `COMPILED` と表示される。
+なお、設定ファイルの項目（オプション）とシステム変数は、ほぼ同じ名前だけれど、完全に同じものではない。たとえば `log_bin = binlog` は「binlog のファイル名を binlog にして有効にする」というオプションで、システム変数の `log_bin` は「有効かどうか」を表す読み取り専用の値。`variables_info` では、システム変数のほうは `COMPILED` と表示される。
 
 ### SET PERSIST と mysqld-auto.cnf
 
@@ -184,7 +184,7 @@ WHERE VARIABLE_NAME IN ('server_id', 'innodb_buffer_pool_size', 'innodb_buffer_p
 
 `max_connections` は、[00章](00_setup.md)や[01章](01_overview.md)の実験で `SET GLOBAL` したなら `DYNAMIC` になっていて、`SET_TIME` に変えた時刻が入っている。既定と同じ 151 に戻しても `DYNAMIC` のまま。「実行中に誰かが触った」という印になる。
 
-`log_bin` は、設定ファイルで `log_bin = binlog` と書いているのに `COMPILED` になる。解説の「値の出どころ」の最後にあるとおり、ファイルの項目はファイル名の指定で、システム変数の `log_bin` とは別物のため。
+`log_bin` は、設定ファイルに `log_bin = binlog` と書いてあるのに `COMPILED` になる。設定ファイルの `log_bin` は binlog のファイル名の指定で、システム変数の `log_bin` とは別物だから（解説の「値の出どころ」の最後）。
 
 </details>
 

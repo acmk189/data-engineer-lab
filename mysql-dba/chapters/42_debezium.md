@@ -12,7 +12,7 @@
 
 ### 全体の構成
 
-Debezium は、オープンソースの CDC のツール。Kafka Connect（Kafka にデータを出し入れするための仕組み）の上で動くコネクターとして作られている。MySQL のコネクターは、[40章](40_cdc_mechanics.md)と同じくレプリカのふりをして binlog を受け取って、行の変更を1件ずつイベントにして、Kafka のトピックに書く。
+Debezium は、オープンソースの CDC のツール。Kafka Connect（Kafka にデータを出し入れするための仕組み）の上で動くコネクターとして作られている。MySQL のコネクターは、[40章](40_cdc_mechanics.md)と同じくレプリカのふりをして binlog を受け取る。そして、行の変更を1件ずつイベントにして、Kafka のトピックに書く。
 
 ```mermaid
 flowchart LR
@@ -99,7 +99,7 @@ GTID の集まり（`gtids`）と、binlog のファイルと位置に加えて�
 | どこまで読んだか | Kafka Connect の内部のトピック | タスクの、CDC のリカバリーのチェックポイント | AWS が管理する |
 | 自分で運用するもの | Kafka、Kafka Connect、コネクター | レプリケーションのインスタンスとタスク | 統合の設定 |
 
-変更のイベントを、複数のシステムが好きなように使いたいなら Debezium と Kafka。データベースを移したり、決まった先へ写したりするなら DMS。Aurora から Redshift などへ分析用に写すだけなら、ゼロ ETL 統合が手間が少ない。
+変更のイベントを、複数のシステムで好きなように使いたいなら、Debezium と Kafka。データベースを移したり、決まった先へ写したりするなら、DMS。Aurora から Redshift などへ分析用に写すだけなら、ゼロ ETL 統合のほうが手間が少ない。
 
 ## 手を動かして確かめる
 
@@ -124,7 +124,7 @@ bash /lab/labs/42/register.sh
 exit
 ```
 
-トピックの中身は、ホスト（`mysql-dba/`）で `consume.sh` を使って読む。kafka のコンテナの中の `kafka-console-consumer.sh` で、トピックを最初から読んで、値を1行ずつ出す。
+トピックの中身は、ホスト（`mysql-dba/`）で `consume.sh` を使って読む。`consume.sh` は、kafka のコンテナの中の `kafka-console-consumer.sh` で、トピックを最初から読んで、値を1行ずつ出す。
 
 ```bash
 bash labs/42/consume.sh lab.dba42.t 2
@@ -233,9 +233,9 @@ make state
 - **binlog を有効にするところから**: Aurora では binlog が既定で OFF なので、クラスターのパラメータグループで有効にして、再起動する（[20章](20_binlog_basics.md)）
 - **スナップショットのロック**: RDS や Aurora では全体の読み取りのロック（`FLUSH TABLES WITH READ LOCK`）を使えないので、Debezium はテーブルごとのロックに切り替えてスナップショットを取る。そのために `LOCK TABLES` の権限が要る（この環境の `cdc` ユーザーにも付けてある）
 - **AWS DMS**: 移し方の種類に、全部を移す（full-load）、変更だけを写す（cdc）、全部を移してから変更を写し続ける（full-load-and-cdc）がある。CDC には `REPLICATION CLIENT` と `REPLICATION SLAVE` の権限、ROW と FULL が要る。どこまで読んだかは、タスクの CDC のリカバリーのチェックポイントとして残って、そこから再開できる。全部を移している途中でソースが止まると、タスクはエラーにならずに終わるのに、ターゲットがずれていることがある（AWS のドキュメントの注意）
-- **ゼロ ETL 統合**: 送り先は Amazon Redshift か Amazon SageMaker Lakehouse。最初に全部を読み込んだ後、Aurora に書かれてから数秒のうちに写し続ける。Aurora MySQL では、拡張バイナリログと、行の形の設定（ROW、FULL、`binlog_row_metadata=FULL`）が要る（[40章](40_cdc_mechanics.md)）
+- **ゼロ ETL 統合**: 送り先は Amazon Redshift か Amazon SageMaker Lakehouse。最初に全部を読み込んだ後は、Aurora に書かれた変更を、数秒のうちに写し続ける。Aurora MySQL では、拡張バイナリログと、行の形の設定（ROW、FULL、`binlog_row_metadata=FULL`）が要る（[40章](40_cdc_mechanics.md)）
 
-- **8.4 互換版**: 同じ。AWS は、8.4 互換版は最新の v3 と同じ Aurora の機能を持つ、としている（違うのは例外の一覧にあるものだけ。[00章](00_setup.md)）
+- **8.4 互換版**: 同じ。AWS のドキュメントによると、8.4 互換版は最新の v3 と同じ Aurora の機能を持つ（違うのは例外の一覧にあるものだけ。[00章](00_setup.md)）
 
 ### 業務の Aurora で見てみるなら
 

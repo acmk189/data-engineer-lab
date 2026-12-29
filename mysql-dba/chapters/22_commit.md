@@ -31,7 +31,7 @@ sequenceDiagram
   I-->>S: コミットの OK を返す
 ```
 
-分かれ目は、**binlog に書き終わったかどうか**。落ちた後に起動すると、InnoDB は redo を読み直して、「準備したけれど、確定していない」トランザクションを見つける。それを1つずつ binlog と突き合わせて決める。
+分かれ目は、**binlog に書き終わったかどうか**。落ちた後に起動すると、InnoDB は redo を読み直して、「準備したけれど、確定していない」トランザクションを見つける。それを確定するか取り消すかは、1つずつ binlog と突き合わせて決める。
 
 - binlog に書いてある → 確定する（レプリカに届いているかもしれないので、ソースもそれに合わせる）
 - binlog に書いていない → 取り消す（誰にも届いていない）
@@ -40,7 +40,7 @@ sequenceDiagram
 
 ### 両方1
 
-この仕組みが働くのは、1 と 3 の書き込みが、落ちても消えないところまで届いているとき。`innodb_flush_log_at_trx_commit`（[12章](12_redo.md)）と `sync_binlog` が、それぞれを決めている。
+この仕組みが働くのは、図の 1（準備）と 3（binlog の fsync）の書き込みが、落ちても消えないところまで届いているとき。`innodb_flush_log_at_trx_commit`（[12章](12_redo.md)）と `sync_binlog` が、それぞれを決めている。
 
 | `innodb_flush_log_at_trx_commit` | `sync_binlog` | mysqld が落ちたとき | OS ごと落ちたとき（この環境では試せない） |
 |---|---|---|---|
@@ -109,7 +109,7 @@ SET GLOBAL sync_binlog = 1;
 <details>
 <summary>何が起きたか</summary>
 
-1 のときは、`binlog_syncs` がコミットの回数とほぼ同じになる。1本の接続から順にコミットしているので、まとめる相手がいない。0 のときは、ほぼ0回になる。binlog のファイルには書いているけれど、ディスクに落とすのは OS に任せている。
+1 のときは、`binlog_syncs` がコミットの回数とほぼ同じになる。1本の接続から順にコミットしているので、まとめる相手がいない。0 のときは、ほぼ0回になる。binlog のファイルには書いているけれど、ディスクに書き込むのは OS に任せている。
 
 時間は 0 のほうが短い。その代わり、OS ごと落ちると、binlog の末尾の、まだディスクに書かれていなかった分が消えうる。
 
@@ -205,7 +205,7 @@ SELECT COUNT(*) FROM dba22.acked0;
 <details>
 <summary>何が起きたか</summary>
 
-0 のときは、ソースのほうが行が少なかった。確かめたときは、レプリカより800行あまり少なかった。消えた行は、binlog には書かれていて（`sync_binlog=1` なので、コミットのたびに fsync している）、レプリカにも届いて反映されている。InnoDB の redo だけが、まだ書かれないまま消えた。ソースの binlog には残っているので、「ソースの binlog を流し直せば戻る」ことと「ソースのテーブルにはない」ことが同時に起きている。
+0 のときは、ソースのほうが行が少なかった。確かめたときは、レプリカより800行あまり少なかった。消えた行は、binlog には書かれていて（`sync_binlog=1` なので、コミットのたびに fsync している）、レプリカにも届いて反映されている。InnoDB の redo だけが、まだ書かれないまま消えた。つまり、ソースの binlog には残っていて、流し直せば戻せるのに、ソースのテーブルにはない、という状態になっている。
 
 両方1のときは、ソースとレプリカの数が同じになる。コミット済みと返事をした行も、全部残っている。
 
@@ -243,12 +243,12 @@ SET GLOBAL sync_binlog = 1;
 ### 違うところ
 
 - **sync_binlog は変えられない**: Aurora MySQL のパラメータの一覧で、変更できないものになっている
-- **innodb_flush_log_at_trx_commit の意味が違う**: Aurora では「ストレージの確認を待つかどうか」の設定になっていて、v3 で 1 以外にするには、先に `innodb_trx_commit_allow_data_loss` を 1 にする必要がある（[12章](12_redo.md)）
-- **binlog_group_commit_sync_delay は変えられる**: Aurora MySQL 3 では、クラスターのパラメータで設定できる。AWS の説明では、待つほどトランザクションがまとまってレプリカで並べて反映しやすくなる代わりに、ソースのコミットが少し遅くなる、としている（COMMIT_ORDER の方式のとき）
+- **innodb_flush_log_at_trx_commit の意味が違う**: Aurora では「ストレージの確認を待つかどうか」の設定になっている。v3 で 1 以外にするには、先に `innodb_trx_commit_allow_data_loss` を 1 にする必要がある（[12章](12_redo.md)）
+- **binlog_group_commit_sync_delay は変えられる**: Aurora MySQL 3 では、クラスターのパラメータで設定できる。AWS の説明によると、待つほどトランザクションがまとまって、レプリカで並べて反映しやすくなる代わりに、ソースのコミットが少し遅くなる（COMMIT_ORDER の方式のとき）
 - **拡張バイナリログ（enhanced binlog）**: binlog とトランザクションのログを、ストレージに並べて書く。binlog を ON にしたときのコミットの負担が小さくなり、再起動のときの binlog の復旧も速くなる。使うときの設定は `aurora_enhanced_binlog=1`、`binlog_backup=0`、`binlog_replication_globaldb=0`（[20章](20_binlog_basics.md)）。制限の一覧には、`binlog_group_commit_sync_delay` と `binlog_group_commit_sync_no_delay_count` が入っている
 - **再起動に時間がかかる**: binlog を ON にすると、予期しない再起動の後に、この章の XA の復旧（binlog の復旧）が要る（[20章](20_binlog_basics.md)）
 
-- **8.4 互換版**: 同じ。AWS は、8.4 互換版は最新の v3 と同じ Aurora の機能を持つ、としている（違うのは例外の一覧にあるものだけ。[00章](00_setup.md)）
+- **8.4 互換版**: 同じ。AWS のドキュメントによると、8.4 互換版は最新の v3 と同じ Aurora の機能を持つ（違うのは例外の一覧にあるものだけ。[00章](00_setup.md)）
 
 ### 業務の Aurora で見てみるなら
 
