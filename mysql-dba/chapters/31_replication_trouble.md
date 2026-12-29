@@ -2,17 +2,17 @@
 
 ## この章で分かるようになること
 
-- レプリケーションが止まる、よくある3つのエラー（1062、1032、1236）が、なぜ起きるか
+- レプリケーションが止まるよくある3つのエラー（1062、1032、1236）がなぜ起きるか
 - 止まったときの調べ方と、直し方の選び方（データを直す、飛ばす、作り直す）
 - 止まっていないけれど中身がずれている状態の見つけ方と、防ぎ方
 
 ## 解説
 
-### 止まるのは、同じ変更をやり直せないとき
+### レプリケーションが止まる理由
 
 ROW 形式（[21章](21_binlog_events.md)）では、レプリカは「この行を入れる」「主キーが 2 の行を、この値からこの値に変える」「この行を消す」という変更を、そのままやり直す。レプリカの中身がソースと同じなら、必ずやり直せる。
 
-やり直せないのは、レプリカの中身がソースとずれているとき。そのとき MySQL は、勝手に合わせたりせずに、適用を止めて知らせる。ずれる原因は、ほとんどが次の2つ。
+やり直せないのは、レプリカの中身がソースとずれているとき。そのとき MySQL は勝手に合わせたりせずに、適用を止めて知らせる。ずれる原因は、ほとんどが次の2つ。
 
 - **レプリカで直接書いた**: たとえば、`super_read_only` を外して書いた場合や、レプリカに繋ぐアプリケーションの設定を間違えた場合
 - **レプリカがトランザクションを取りこぼした**: たとえば、前に止まったときに飛ばした場合や、ずれた状態のバックアップからレプリカを作った場合
@@ -35,23 +35,23 @@ flowchart LR
 
 | エラー | 止まるスレッド | 何が起きたか | よくある原因 |
 |---|---|---|---|
-| 1062（Duplicate entry） | 適用 | 入れようとした行が、レプリカにもうある | レプリカで同じ主キーの行を直接入れた |
-| 1032（Can't find record） | 適用 | 変えたり消したりしようとした行が、レプリカにない | レプリカで行を消した。前に飛ばしたトランザクションが入れた行だった |
-| 1236（受信のエラー 13114） | 受信 | 必要な binlog が、ソースにもうない | レプリカが止まっている間に、保持期間や PURGE でソースが binlog を消した（[20章](20_binlog_basics.md)） |
+| 1062（Duplicate entry） | 適用 | 入れようとした行がレプリカにもうある | レプリカで同じ主キーの行を直接入れた |
+| 1032（Can't find record） | 適用 | 変えたり消したりしようとした行がレプリカにない | レプリカで行を消した。前に飛ばしたトランザクションが入れた行だった |
+| 1236（受信のエラー 13114） | 受信 | 必要な binlog がソースにもうない | レプリカが止まっている間に、保持期間や PURGE でソースが binlog を消した（[20章](20_binlog_basics.md)） |
 
 ### 調べ方
 
-- `SHOW REPLICA STATUS\G`: `Replica_IO_Running` と `Replica_SQL_Running` のどちらが `No` か。`Last_IO_Errno` と `Last_IO_Error`（受信）、`Last_SQL_Errno` と `Last_SQL_Error`（適用）。並列で反映しているときの `Last_SQL_Error` は、「係のどれかが失敗したので止まった」という取りまとめ役の要約になっている
+- `SHOW REPLICA STATUS\G`: `Replica_IO_Running` と `Replica_SQL_Running` のどちらが `No` か。`Last_IO_Errno` と `Last_IO_Error`（受信）、`Last_SQL_Errno` と `Last_SQL_Error`（適用）。並列で反映しているときの `Last_SQL_Error` は「係のどれかが失敗したので止まった」という取りまとめ役の要約になっている
 - `performance_schema.replication_applier_status_by_worker`: 失敗した係の `LAST_ERROR_MESSAGE` に、止まったトランザクションの GTID、ソースの binlog のファイルと位置、イベントの種類、テーブル、ぶつかったキーまで出る
 - `performance_schema.replication_connection_status`: 受信のエラー（1236 など）
-- 止まったトランザクションが何をしたのかは、ソースの binlog の、そのファイルと位置を `mysqlbinlog` で読むと分かる（`make binlog f=…`）
+- 止まったトランザクションが何をしたのかは、ソースの binlog のそのファイルと位置を `mysqlbinlog` で読むと分かる（`make binlog f=…`）
 
 ### 直し方の選び方
 
 | 直し方 | やること | 良いところ | 危ないところ |
 |---|---|---|---|
 | データを直す | レプリカの行をソースに合わせてから、`START REPLICA` | ずれが残らない | ずれがどこまで広がっているか分からないと、直しきれない |
-| 飛ばす | 止まったトランザクションを、反映したことにして先へ進む | すぐに動き出す | ずれはそのまま残る。後で別の行で、また止まる |
+| 飛ばす | 止まったトランザクションを、反映したことにして先へ進む | すぐに動き出す | ずれはそのまま残る。後で別の行でまた止まる |
 | 作り直す | ソースのデータをまるごと写して、そこから繋ぎ直す | 確実にそろう | 時間がかかる。その間、そのレプリカは使えない |
 
 GTID を使っているときの「飛ばす」は、止まったトランザクションと同じ GTID で、中身のないトランザクションをコミットする。レプリカは、もう持っている GTID のトランザクションは反映しないので、そのトランザクションを済んだことにして先へ進む。
@@ -67,9 +67,9 @@ SET GLOBAL super_read_only = ON;
 START REPLICA;
 ```
 
-飛ばしてよいのは、「そのトランザクションの変更は、もうレプリカに入っている」と確かめられたときだけ。そうでなければ、ずれを1つ増やしただけになる。
+飛ばしてよいのは「そのトランザクションの変更はもうレプリカに入っている」と確かめられたときだけ。そうでなければ、ずれを1つ増やしただけになる。
 
-1236 は、飛ばしても直らない。足りないのはトランザクションそのもので、それが入っていたソースの binlog は、もうないため。作り直すしかない。
+1236 は飛ばしても直らない。足りないのはトランザクションそのもので、それが入っていたソースの binlog はもうないため。作り直すしかない。
 
 ### ずれの見つけ方
 
@@ -77,29 +77,29 @@ START REPLICA;
 
 - **CHECKSUM TABLE**: ソースとレプリカで `CHECKSUM TABLE t;` を流して、値を比べる。テーブルを全部読むので、大きいテーブルでは重い
 - **pt-table-checksum の考え方**: 行を少しずつ区切って、区切りごとのチェックサムを、ソースで計算してテーブルに書く。その書き込みを文のまま（STATEMENT 形式で）レプリカに流すと、レプリカでも同じ範囲のチェックサムが自分のデータで計算される。区切りごとに比べれば、どこがずれているかが分かる
-- **レプリカだけにある GTID**: レプリカの `gtid_executed` に、ソースにない GTID（ふつうはレプリカ自身の UUID のもの）があれば、それはレプリカで直接書いたトランザクション（errant transaction とも呼ぶ）。`GTID_SUBTRACT(レプリカの gtid_executed, ソースの gtid_executed)` で分かる。この環境の `make state` も、これを見ている
+- **レプリカだけにある GTID**: レプリカの `gtid_executed` に、ソースにない GTID（ふつうはレプリカ自身の UUID のもの）があれば、それはレプリカで直接書いたトランザクション（errant transaction とも呼ぶ）。`GTID_SUBTRACT(レプリカの gtid_executed, ソースの gtid_executed)` で分かる。この環境の `make state` もこれを見ている
 
 ### 作り直す: clone プラグイン
 
-MySQL 8.0.17 からは、clone プラグインで、動いているサーバーの中身をネットワーク越しにまるごと写せる。
+MySQL 8.0.17 からは clone プラグインで、動いているサーバーの中身をネットワーク越しにまるごと写せる。
 
 - 写す先（レプリカ）で `CLONE INSTANCE FROM 'root'@'src':3306 IDENTIFIED BY '…';` を流すと、写す元（ソース）の InnoDB のデータを、ある一瞬の状態でそろえて写して、自分のデータを置き換える
-- 写し終わると、写す先の mysqld は起動し直す。起動し直す仕組み（監視するプロセス）がないと、止まったままになる。この環境では、`make rebuild-rep` が起動し直す
-- 写した後の `gtid_executed` は、写した時点のソースと同じになる。そこから GTID の自動位置合わせで繋げば、続きを受け取れる
-- 両方に clone プラグインを入れて、写す先に `clone_valid_donor_list`（どこから写してよいか）を設定しておく。写す先は、`super_read_only` を外しておく必要がある
+- 写し終わると、写す先の mysqld は起動し直す。起動し直す仕組み（監視するプロセス）がないと、止まったままになる。この環境では `make rebuild-rep` が起動し直す
+- 写した後の `gtid_executed` は写した時点のソースと同じになる。そこから GTID の自動位置合わせで繋げば、続きを受け取れる
+- 両方に clone プラグインを入れて、写す先に `clone_valid_donor_list`（どこから写してよいか）を設定しておく。写す先は `super_read_only` を外しておく必要がある
 - `server_uuid` は写されない。写す先は自分の UUID のまま
 
-### 防ぐ
+### 防ぎ方
 
 - レプリカは全部 `super_read_only` にする（[30章](30_replication.md)）。root でも書けなくなる
-- binlog の保持期間を、「レプリカが止まってから、気づいて直すまで」より長くする（[20章](20_binlog_basics.md)）。1236 を防ぐ
+- binlog の保持期間を、「レプリカが止まってから気づいて直すまで」より長くする（[20章](20_binlog_basics.md)）。1236 を防ぐ
 - レプリカだけにある GTID を監視して、直接の書き込みに早く気づく
 
 ## 手を動かして確かめる
 
 ### 実験1: レプリカで直接書いて、1062 で止める
 
-**予想:** レプリカで行を足したり消したりした後、ソースで同じ主キーの行を入れると、どうなる？ `make state` は、レプリカでの書き込みに気づく？
+**予想:** レプリカで行を足したり消したりした後、ソースで同じ主キーの行を入れると、どうなる？ `make state` はレプリカでの書き込みに気づく？
 
 ```sql
 -- make a（ソース）で
@@ -131,7 +131,7 @@ FROM performance_schema.replication_applier_status_by_worker WHERE LAST_ERROR_NU
 <details>
 <summary>何が起きたか</summary>
 
-`make state` は、「rep に、src にないトランザクションがある」と出す。レプリカで直接書いた2つのトランザクションには、レプリカ自身の UUID の GTID が付いている。
+`make state` は「rep に、src にないトランザクションがある」と出す。レプリカで直接書いた2つのトランザクションには、レプリカ自身の UUID の GTID が付いている。
 
 ソースで `INSERT` すると、レプリカの適用が止まる。`Replica_SQL_Running` は `No`、`Last_SQL_Errno` は 1062。`Last_SQL_Error` は「係でエラーが起きたので止まった」という要約で、詳しいことは `replication_applier_status_by_worker` を見るように書いてある。そちらには、次のように出る。
 
@@ -144,7 +144,7 @@ Could not execute Write_rows event on table dba31.t; Duplicate entry '100' for k
 
 </details>
 
-### 実験2: 飛ばして直す。ずれは残る
+### 実験2: 止まったトランザクションを飛ばして中身を比べる
 
 **予想:** 止まったトランザクションを飛ばすと、レプリケーションは動き出す。ソースとレプリカの中身は同じになる？
 
@@ -163,7 +163,7 @@ CHECKSUM TABLE dba31.t;
 SELECT * FROM dba31.t;
 ```
 
-続けて、レプリカで消した行を、ソースで変える。
+続けて、レプリカで消した行をソースで変える。
 
 ```sql
 -- make a で
@@ -217,7 +217,7 @@ SHOW REPLICA STATUS\G
 <details>
 <summary>何が起きたか</summary>
 
-今度は受信のスレッドが止まる。`Last_IO_Errno` は 13114 で、`Last_IO_Error` には、ソースから返ってきた 1236 のエラーが入っている。
+今度は受信のスレッドが止まる。`Last_IO_Errno` は 13114 で、`Last_IO_Error` にはソースから返ってきた 1236 のエラーが入っている。
 
 ```text
 Got fatal error 1236 from source when reading data from binary log: 'Cannot replicate because the source purged
@@ -236,7 +236,7 @@ required binary logs. … The GTID set sent by the replica is '…', and the mis
 make rebuild-rep
 ```
 
-`make rebuild-rep` は、clone プラグインで src の中身を rep に写して、rep を起動し直してから、レプリケーションを設定し直す。数十秒から数分かかる。
+`make rebuild-rep` は clone プラグインで src の中身を rep に写して、rep を起動し直してから、レプリケーションを設定し直す。数十秒から数分かかる。
 
 ```sql
 -- make a と make rep の両方で
@@ -256,7 +256,7 @@ make state
 
 `CHECKSUM TABLE` の値がソースとレプリカで同じになって、`id = 4` と `id = 5` の行もレプリカに入っている。レプリカの `gtid_executed` はソースと同じになって、レプリカだけにあった GTID は消えている。`make state` も「ずれなし」に戻る。
 
-`server_uuid` は、作り直す前と同じレプリカ自身のもの。`super_read_only` も ON に戻っている（`make rebuild-rep` が設定し直している）。
+`server_uuid` は作り直す前と同じレプリカ自身のもの。`super_read_only` も ON に戻っている（`make rebuild-rep` が設定し直している）。
 
 </details>
 
@@ -272,17 +272,17 @@ DROP DATABASE IF EXISTS dba31;
 
 ### 同じところ
 
-- Aurora の binlog レプリケーション（外の MySQL や、別の Aurora のクラスターから受け取るもの）は、この章と同じエラーで止まる。調べ方も同じで、`SHOW REPLICA STATUS` と performance_schema を見る
-- 飛ばしてもずれは残る、という危険も同じ
+- Aurora の binlog レプリケーション（外の MySQL や、別の Aurora のクラスターから受け取るもの）はこの章と同じエラーで止まる。調べ方も同じで、`SHOW REPLICA STATUS` と performance_schema を見る
+- 飛ばしてもずれは残るという危険も同じ
 
 ### 違うところ
 
-- **飛ばすには、ストアドプロシージャを使う**: `CALL mysql.rds_skip_repl_error;` で、今のエラーを1つ飛ばす。GTID を使っているなら、`CALL mysql.rds_skip_transaction_with_gtid('…');` で GTID を指定して飛ばすよう、AWS は勧めている
-- **作り直すには、Aurora のクローンを使える**: Aurora のクローンは、ストレージのコピーオンライトで作るので、データを写さずにすぐ作れる。binlog レプリケーションの相手を作り直すときは、クローンを作って、そのクローンの binlog の位置（イベントやエラーログに出る）から、`mysql.rds_set_external_source` と `mysql.rds_start_replication` で繋ぎ直す
+- **飛ばすにはストアドプロシージャを使う**: `CALL mysql.rds_skip_repl_error;` で、今のエラーを1つ飛ばす。GTID を使っているなら、`CALL mysql.rds_skip_transaction_with_gtid('…');` で GTID を指定して飛ばすよう、AWS は勧めている
+- **作り直すには Aurora のクローンを使える**: Aurora のクローンは、ストレージのコピーオンライトで作るので、データを写さずにすぐ作れる。binlog レプリケーションの相手を作り直すときは、クローンを作って、そのクローンの binlog の位置（イベントやエラーログに出る）から、`mysql.rds_set_external_source` と `mysql.rds_start_replication` で繋ぎ直す
 - **クラスターの中のリーダーには、この章のエラーは起きない**: リーダーは binlog を使わず、ライターと同じストレージを読んでいる（[30章](30_replication.md)）
-- **Blue/Green のグリーン側は、最初から書き込めない**: Aurora MySQL 3 では、作ったグリーン側のクラスターは書き込みを受け付けない（`read_only`）。AWS は、テストの間も読み取り専用にしておくよう勧めている。書き込むと、ブルーから流れてくる変更とぶつかって（この章の 1062 や 1032）、切り替えた後の本番にも意図しないデータが残るため。ただし、`CONNECTION_ADMIN` の権限を持つユーザー（マスターユーザーを含む）は、`read_only` でも書けてしまう（[30章](30_replication.md)の `read_only` と `super_read_only` の違い）
+- **Blue/Green のグリーン側は最初から書き込めない**: Aurora MySQL 3 では、作ったグリーン側のクラスターは書き込みを受け付けない（`read_only`）。AWS はテストの間も読み取り専用にしておくよう勧めている。書き込むと、ブルーから流れてくる変更とぶつかって（この章の 1062 や 1032）、切り替えた後の本番にも意図しないデータが残るため。ただし、`CONNECTION_ADMIN` の権限を持つユーザー（マスターユーザーを含む）は `read_only` でも書けてしまう（[30章](30_replication.md)の `read_only` と `super_read_only` の違い）
 
-- **8.4 互換版**: Aurora の仕組みと、`mysql.rds_skip_repl_error` などの手続きの使い方は同じ（[00章](00_setup.md)）。ただし MySQL 8.4 では、古い名前の文（`SHOW SLAVE STATUS` など）は構文のエラー（1064）になる（[32章](32_upgrade.md)）
+- **8.4 互換版**: Aurora の仕組みと、`mysql.rds_skip_repl_error` などの手続きの使い方は同じ（[00章](00_setup.md)）。ただし MySQL 8.4 では古い名前の文（`SHOW SLAVE STATUS` など）は構文のエラー（1064）になる（[32章](32_upgrade.md)）
 
 ### 業務の Aurora で見てみるなら
 
@@ -294,7 +294,7 @@ SELECT WORKER_ID, LAST_ERROR_NUMBER, LAST_ERROR_MESSAGE, LAST_ERROR_TIMESTAMP
 FROM performance_schema.replication_applier_status_by_worker;
 ```
 
-- 飛ばす前に、止まったトランザクションが何をしたのかを、ソースの binlog で確かめる
+- 飛ばす前に、止まったトランザクションが何をしたのかをソースの binlog で確かめる
 - Blue/Green のグリーン側に、アプリケーションやバッチが繋いで書き込んでいないかを確かめる
 
 業務の Aurora で見た値はこのリポジトリに書かない。
@@ -309,20 +309,20 @@ FROM performance_schema.replication_applier_status_by_worker;
 
 ## 説明できるか確かめる
 
-1. 1062 と 1032 は、それぞれどんなときに起きる？ どちらも「レプリカの中身がソースと違う」ことが原因なのはなぜ？（「3つのエラー」）
+1. 1062 と 1032 はそれぞれどんなときに起きる？ どちらも「レプリカの中身がソースと違う」ことが原因なのはなぜ？（「3つのエラー」）
 2. 止まったトランザクションを飛ばすと、なぜ後で別のエラーが出やすい？（実験2）
-3. 1236 は、飛ばしても直らない。なぜ？ どう直す？（実験3、実験4）
-4. 止まっていないけれど、ずれているレプリカは、どうやって見つける？（「ずれの見つけ方」）
-5. ずれやエラーを防ぐために、レプリカとソースにそれぞれ何をしておく？（「防ぐ」）
+3. 1236 が飛ばしても直らないのはなぜ？ どう直す？（実験3、実験4）
+4. 止まっていないけれどずれているレプリカは、どうやって見つける？（「ずれの見つけ方」）
+5. ずれやエラーを防ぐために、レプリカとソースにそれぞれ何をしておく？（「防ぎ方」）
 
 ## この章のキーワード
 
-- **1062（Duplicate entry）**: 入れようとした行が、レプリカにもうある
-- **1032（Can't find record）**: 変えたり消したりしようとした行が、レプリカにない
-- **1236**: レプリカに必要な binlog が、ソースにもうない（受信のエラー 13114 として出る）
+- **1062（Duplicate entry）**: 入れようとした行がレプリカにもうある
+- **1032（Can't find record）**: 変えたり消したりしようとした行がレプリカにない
+- **1236**: レプリカに必要な binlog がソースにもうない（受信のエラー 13114 として出る）
 - **飛ばす**: 止まったトランザクションと同じ GTID で、中身のないトランザクションをコミットして、済んだことにする。ずれは直らない
 - **ずれ（データの不一致）**: ソースとレプリカの中身が違う状態。止まらないまま続くこともある
 - **CHECKSUM TABLE / pt-table-checksum**: テーブルや行の範囲ごとのチェックサムを比べて、ずれを見つける方法
 - **レプリカだけにある GTID（errant transaction）**: レプリカで直接書いたトランザクション。ソースにない GTID として残る
-- **clone プラグイン**: 動いているサーバーの中身を、ネットワーク越しにまるごと写す仕組み（`CLONE INSTANCE`）
+- **clone プラグイン**: 動いているサーバーの中身をネットワーク越しにまるごと写す仕組み（`CLONE INSTANCE`）
 - **mysql.rds_skip_repl_error**: Aurora や RDS で、binlog レプリケーションのエラーを1つ飛ばすストアドプロシージャ

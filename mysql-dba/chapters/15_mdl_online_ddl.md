@@ -11,18 +11,18 @@
 
 ### メタデータロック（MDL）とは
 
-[14章](14_locks.md)の行ロックは「行」を守るロックだった。**メタデータロック**（MDL）は、テーブルの **定義**（列やインデックスの構成）を守るロック。あるトランザクションがテーブルを使っている間に、別の誰かがそのテーブルの列を消したり、テーブルを消したりしたら困る。それを防ぐために、テーブルを使う文はどれも、そのテーブルの MDL を取る。
+[14章](14_locks.md)の行ロックは「行」を守るロックだった。**メタデータロック**（MDL）はテーブルの **定義**（列やインデックスの構成）を守るロック。あるトランザクションがテーブルを使っている間に、別の誰かがそのテーブルの列を消したり、テーブルを消したりしたら困る。それを防ぐために、テーブルを使う文はどれも、そのテーブルの MDL を取る。
 
 | 文 | 取る MDL |
 |---|---|
 | SELECT | `SHARED_READ` |
 | INSERT・UPDATE・DELETE | `SHARED_WRITE` |
-| ALTER TABLE | `SHARED_UPGRADABLE` を取ってから、定義を切り替える瞬間に `EXCLUSIVE` |
+| ALTER TABLE | `SHARED_UPGRADABLE` を取ってから、定義を切り替えるときに `EXCLUSIVE` |
 | DROP TABLE | `EXCLUSIVE` |
 
-`SHARED_READ` と `SHARED_WRITE` は互いにぶつからないし、ALTER の `SHARED_UPGRADABLE` ともぶつからない。だから、ふだんの読み書きが MDL で待たされることはない。ただし `SHARED_` の付くものでも、ぶつかる組み合わせがある。`SHARED_UPGRADABLE` 同士はぶつかるので、同じテーブルの ALTER は1つずつ進む。`LOCK TABLES … READ` が取る `SHARED_READ_ONLY` と、COPY の ALTER がデータを写している間に取る `SHARED_NO_WRITE` は、書き込みの `SHARED_WRITE` とぶつかる（読むのは止めない）。`EXCLUSIVE` は、ほかのどの MDL とも一緒には持てない。
+`SHARED_READ` と `SHARED_WRITE` は互いにぶつからないし、ALTER の `SHARED_UPGRADABLE` ともぶつからない。だから、ふだんの読み書きが MDL で待たされることはない。ただし `SHARED_` の付くものでも、ぶつかる組み合わせがある。`SHARED_UPGRADABLE` 同士はぶつかるので、同じテーブルの ALTER は1つずつ進む。`LOCK TABLES … READ` が取る `SHARED_READ_ONLY` と、COPY の ALTER がデータを写している間に取る `SHARED_NO_WRITE` は、書き込みの `SHARED_WRITE` とぶつかる（読むのは止めない）。`EXCLUSIVE` はほかのどの MDL とも一緒には持てない。
 
-大事なのは、MDL を **トランザクションが終わるまで持ち続ける** こと。SELECT が終わっても、そのトランザクションがコミットかロールバックをするまで、`SHARED_READ` を手放さない。MDL はサーバー層の仕組みで（[01章](01_overview.md)）、InnoDB の行ロックとは別物。`performance_schema.metadata_locks` で見られる。
+MDL を **トランザクションが終わるまで持ち続ける** 点が大事になる。SELECT が終わっても、そのトランザクションがコミットかロールバックをするまで、`SHARED_READ` を手放さない。MDL はサーバー層の仕組みで（[01章](01_overview.md)）、InnoDB の行ロックとは別物。`performance_schema.metadata_locks` で見られる。
 
 ### ALTER を1本流しただけでサービスが止まる仕組み
 
@@ -43,10 +43,10 @@ sequenceDiagram
   MDL-->>C: B が終わると進む
 ```
 
-1. A は、`orders` を読んだトランザクションを開いたまま、何もしていない（[13章](13_undo_mvcc.md)の「開いたまま放置された接続」）
+1. A は `orders` を読んだトランザクションを開いたまま、何もしていない（[13章](13_undo_mvcc.md)の「開いたまま放置された接続」）
 2. B が `ALTER TABLE orders …` を流す。定義を切り替えるには `EXCLUSIVE` が要るので、A が終わるのを待つ
-3. C が、ふつうの SELECT を流す。C の `SHARED_READ` は、A の `SHARED_READ` とはぶつからない。それでも C は待たされる。MySQL は、待っている `EXCLUSIVE` の要求を優先して、それより後に来た要求を後ろに並ばせるため（そうしないと、読み取りが絶えないテーブルでは ALTER が永遠に進めない）
-4. その後に来る SELECT も UPDATE も、全部 B の後ろに並ぶ。待っている接続がどんどん増えて、やがて接続の上限（[01章](01_overview.md)）に達する
+3. C がふつうの SELECT を流す。C の `SHARED_READ` は A の `SHARED_READ` とはぶつからない。それでも C は待たされる。MySQL は待っている `EXCLUSIVE` の要求を優先して、それより後に来た要求を後ろに並ばせるため（そうしないと、読み取りが絶えないテーブルでは ALTER が永遠に進めない）
+4. その後に来る SELECT も UPDATE も全部 B の後ろに並ぶ。待っている接続がどんどん増えて、やがて接続の上限（[01章](01_overview.md)）に達する
 
 原因は、何もしていない A。ALTER を流した B も、巻き込まれた C も、`SHOW PROCESSLIST` の `State` が `Waiting for table metadata lock` になる。
 
@@ -54,9 +54,9 @@ sequenceDiagram
 
 ### 防ぎ方
 
-- **DDL を流す前に、長いトランザクションを探す**: `information_schema.INNODB_TRX` を、始まった時刻の古い順に見る（[13章](13_undo_mvcc.md)）
-- **DDL は短い `lock_wait_timeout` で流す**: `SET SESSION lock_wait_timeout = 5` のようにしてから ALTER を流す。5秒で MDL が取れなければ、ALTER のほうがあきらめて `ERROR 1205` になる。巻き込まれる SELECT の待ちも、最大5秒で済む。あきらめたら、原因を片付けてから流し直す（実験2）
-- **原因を見つける**: `sys.schema_table_lock_waits` に、待っている接続と原因の接続（`blocking_pid`）が出る。`sql_kill_blocking_connection` の列には、原因の接続を切る SQL（`KILL …`）まで書いてある。ただし、切る前に誰の何の処理かを確かめる
+- **DDL を流す前に、長いトランザクションを探す**: `information_schema.INNODB_TRX` を始まった時刻の古い順に見る（[13章](13_undo_mvcc.md)）
+- **DDL は短い `lock_wait_timeout` で流す**: `SET SESSION lock_wait_timeout = 5` のようにしてから ALTER を流す。5秒で MDL が取れなければ、ALTER のほうがあきらめて `ERROR 1205` になる。巻き込まれる SELECT の待ちも最大5秒で済む。あきらめたら、原因を片付けてから流し直す（実験2）
+- **原因を見つける**: `sys.schema_table_lock_waits` に、待っている接続と原因の接続（`blocking_pid`）が出る。`sql_kill_blocking_connection` の列には原因の接続を切る SQL（`KILL …`）まで書いてある。ただし、切る前に誰の何の処理かを確かめる
 - **トランザクションを短くする**: [13章](13_undo_mvcc.md)と同じく、これがいちばんの予防になる
 
 ### Online DDL: INSTANT・INPLACE・COPY
@@ -69,28 +69,28 @@ ALTER TABLE は、やることによって、かかる時間と、その間に�
 | `INPLACE` | テーブルの中で作業する。テーブルを作り直すものと、作り直さないもの（インデックスの追加など）がある | データの量に比例 | 多くは止めない（`LOCK=NONE`） | セカンダリインデックスの追加 |
 | `COPY` | 新しい定義のテーブルを作って、全部の行をコピーする | データの量に比例（いちばん遅い） | 止める | 列の型の変更 |
 
-約120万行のテーブルで試すと、`INSTANT` の列の追加は行の数によらずすぐに終わって、`COPY` の列の追加は、その何十倍もかかった。`INPLACE` のインデックスの追加は、`COPY` より短かった（実験3）。
+約120万行のテーブルで試すと、`INSTANT` の列の追加は行の数によらずすぐに終わって、`COPY` の列の追加はその何十倍もかかった。`INPLACE` のインデックスの追加は `COPY` より短かった（実験3）。
 
 使うときの注意が3つある。
 
-- `ALGORITHM` を書かないと、MySQL はできる中でいちばん速いやり方を選ぶ。本番では、`ALGORITHM=INSTANT` のように明示するのが定石。そのやり方でできない変更なら、黙って遅いやり方に切り替わるのではなく、エラー（`ERROR 1846`）で止まってくれる
+- `ALGORITHM` を書かないと、MySQL はできる中でいちばん速いやり方を選ぶ。本番では `ALGORITHM=INSTANT` のように明示するのが定石。そのやり方でできない変更なら、気づかないうちに遅いやり方に切り替わるのではなく、エラー（`ERROR 1846`）で止まってくれる
 - `INSTANT` でも `INPLACE` でも、最初や最後にごく短く `EXCLUSIVE` の MDL を取る。上の「サービスが止まる仕組み」は、どのやり方でも起きる
-- DDL は binlog に文として記録されて、レプリカでも同じように実行される（[21章](21_binlog_events.md)）。ソースで10分かかった `INPLACE` や `COPY` は、レプリカでも10分かかって、その間レプリカは遅れる（[30章](30_replication.md)）
+- DDL は binlog に文として記録されて、レプリカでも同じように実行される（[21章](21_binlog_events.md)）。ソースで10分かかった `INPLACE` や `COPY` はレプリカでも10分かかって、その間レプリカは遅れる（[30章](30_replication.md)）
 
 `INSTANT` で列を足したり消したりできるのは、1つのテーブルにつき64回まで。それを超えると、一度テーブルを作り直す必要がある。
 
 ### gh-ost と pt-online-schema-change
 
-大きいテーブルで、`INSTANT` ではできず、`INPLACE` や `COPY` だと影響が大きすぎる変更には、外部の道具（gh-ost や pt-online-schema-change）を使うことがある。どちらも「新しい定義のテーブルを別に作って、少しずつ行をコピーして、最後に名前を入れ替える」という考え方になっている。違いは、コピーしている間に元のテーブルに来た変更を、どうやって追いかけるか。
+大きいテーブルで、`INSTANT` ではできず、`INPLACE` や `COPY` だと影響が大きすぎる変更には、外部の道具（gh-ost や pt-online-schema-change）を使うことがある。どちらも「新しい定義のテーブルを別に作って、少しずつ行をコピーして、最後に名前を入れ替える」という考え方になっている。違いは、コピーしている間に元のテーブルに来た変更をどうやって追いかけるか。
 
 - **pt-online-schema-change**: 元のテーブルにトリガーを付けて、変更があるたびに新しいテーブルにも同じ変更をする
 - **gh-ost**: トリガーを使わずに、**binlog を読んで** 変更を追いかける。レプリカのふりをして binlog を受け取る、という点で、第5部の CDC と同じ仕組みになっている
 
-どちらも、最後の名前の入れ替え（RENAME）では、短く `EXCLUSIVE` の MDL を取る。だから、長いトランザクションには、同じように注意が要る。
+どちらも最後の名前の入れ替え（RENAME）では短く `EXCLUSIVE` の MDL を取る。だから、長いトランザクションには同じように注意が要る。
 
 ## 手を動かして確かめる
 
-### 実験1: 開いたままのトランザクションが、ALTER を止めて、その後ろの SELECT まで止める
+### 実験1: 開いたままのトランザクションがあるときに ALTER を流す
 
 **予想:** A がトランザクションを開いたまま何もしていないとき、B の ALTER はどうなる？ その後に来た C のふつうの SELECT は？
 
@@ -147,7 +147,7 @@ B も C も、`State` が `Waiting for table metadata lock` になって止ま�
 | B | `EXCLUSIVE` | PENDING |
 | C | `SHARED_READ` | PENDING |
 
-C の `SHARED_READ` は、A の `SHARED_READ` とはぶつからないのに PENDING になっている。B の `EXCLUSIVE` の要求が先に並んでいるため。
+C の `SHARED_READ` は A の `SHARED_READ` とはぶつからないのに PENDING になっている。B の `EXCLUSIVE` の要求が先に並んでいるため。
 
 `sys.schema_table_lock_waits` では、B と C の両方の原因として A（`blocking_pid`）が出る。`sql_kill_blocking_connection` には `KILL <A の番号>` が入っている。
 
@@ -190,9 +190,9 @@ COMMIT;
 <details>
 <summary>何が起きたか</summary>
 
-B は3秒後に `ERROR 1205 (HY000): Lock wait timeout exceeded; try restarting transaction` であきらめる。C は、B があきらめた瞬間に終わる。A はまだトランザクションを開いたままなのに、C は進めた。C を止めていたのは A ではなく、A を待っていた B の `EXCLUSIVE` の要求だったため。
+B は3秒後に `ERROR 1205 (HY000): Lock wait timeout exceeded; try restarting transaction` であきらめる。C は B があきらめるとすぐに終わる。A はまだトランザクションを開いたままなのに、C は進めた。C を止めていたのは A ではなく、A を待っていた B の `EXCLUSIVE` の要求だったため。
 
-本番で DDL を流すときに短い `lock_wait_timeout` を使えば、うまくいかなかったときでも、巻き込まれる時間を数秒に抑えられる。あきらめた後に、A のような長いトランザクションを片付けてから、流し直す。
+本番で DDL を流すときに短い `lock_wait_timeout` を使えば、うまくいかなかったときでも、巻き込まれる時間を数秒に抑えられる。あきらめた後は、A のような長いトランザクションを片付けてから流し直す。
 
 </details>
 
@@ -227,7 +227,7 @@ ALTER TABLE lab_big.orders_big DROP INDEX idx_customer;
 <details>
 <summary>何が起きたか</summary>
 
-確かめたときは、次のようになった（時間は環境によって変わる）。
+確かめたときは次のようになった（時間は環境によって変わる）。
 
 | 操作 | かかり方 |
 |---|---|
@@ -243,9 +243,9 @@ ALTER TABLE lab_big.orders_big DROP INDEX idx_customer;
 ERROR 1846 (0A000): ALGORITHM=INSTANT is not supported. Reason: Need to rebuild the table to change column type. Try ALGORITHM=COPY/INPLACE.
 ```
 
-型を変えるには、全部の行を新しい形で書き直す必要があるので、一瞬では終わらない。`ALGORITHM` を明示していたおかげで、黙って遅いやり方で流れずに済んだ。
+型を変えるには全部の行を新しい形で書き直す必要があるので、一瞬では終わらない。`ALGORITHM` を明示していたおかげで、気づかないうちに遅いやり方で流れるのを避けられた。
 
-`COPY` の ALTER は、レプリカでも同じように実行される。`make rep` で入って、同じ時間ほど遅れて列が増えることも確かめられる。
+`COPY` の ALTER はレプリカでも同じように実行される。`make rep` で入って、同じ時間ほど遅れて列が増えることも確かめられる。
 
 </details>
 
@@ -261,14 +261,14 @@ DROP DATABASE dba15;
 
 ### 同じところ
 
-- メタデータロックの仕組み（トランザクションが終わるまで持つこと、待っている `EXCLUSIVE` の後ろに後から来た要求が並ぶこと）は、サーバー層の仕組みなので同じ。「ALTER を1本流しただけでサービスが止まる」障害は、Aurora でも同じように起きる
-- `ALGORITHM=INSTANT`・`INPLACE`・`COPY` も同じ。Aurora MySQL v3 は、MySQL 8.0 の INSTANT DDL をそのまま使う
+- メタデータロックの仕組み（トランザクションが終わるまで持つこと、待っている `EXCLUSIVE` の後ろに後から来た要求が並ぶこと）は、サーバー層の仕組みなので同じ。「ALTER を1本流しただけでサービスが止まる」障害は Aurora でも同じように起きる
+- `ALGORITHM=INSTANT`・`INPLACE`・`COPY` も同じ。Aurora MySQL v3 は MySQL 8.0 の INSTANT DDL をそのまま使う
 - 防ぎ方（長いトランザクションを探す、短い `lock_wait_timeout` で流す）も同じ
 
 ### 違うところ
 
-- **待機イベントの名前**: メタデータロックの待ちは、Database Insights では `synch/cond/sql/MDL_context::COND_wait_status` として出る（v2 と v3）。この待ちが急に増えたら、まず長いトランザクションと、流れている DDL を疑う。原因の接続は、画面ではなく、`sys.schema_table_lock_waits` などのテーブルで探す
-- **Aurora 独自の高速 DDL**: Aurora MySQL v2 には、「ラボモード」で使える独自の高速 DDL があった。v3 ではラボモードがなくなって、MySQL 8.0 の INSTANT DDL に置き換わっている。古い記事で「Aurora の高速 DDL」と書いてあったら、v2 の話だと思って読む
+- **待機イベントの名前**: メタデータロックの待ちは Database Insights では `synch/cond/sql/MDL_context::COND_wait_status` として出る（v2 と v3）。この待ちが急に増えたら、まず長いトランザクションと、流れている DDL を疑う。原因の接続は画面ではなく `sys.schema_table_lock_waits` などのテーブルで探す
+- **Aurora 独自の高速 DDL**: Aurora MySQL v2 には「ラボモード」で使える独自の高速 DDL があった。v3 ではラボモードがなくなって、MySQL 8.0 の INSTANT DDL に置き換わっている。古い記事で「Aurora の高速 DDL」と書いてあったら、v2 の話だと思って読む
 - **binlog のレプリカ**: Blue/Green デプロイなど binlog のレプリケーションを使っているときは、DDL がグリーン側でも同じ時間かかって遅れる（[30章](30_replication.md)・[32章](32_upgrade.md)）
 
 - **8.4 互換版**: 同じ。AWS のドキュメントによると、8.4 互換版は最新の v3 と同じ Aurora の機能を持つ（違うのは例外の一覧にあるものだけ。[00章](00_setup.md)）
@@ -301,7 +301,7 @@ SELECT @@lock_wait_timeout;
 1. メタデータロックは何を守っている？ 行ロックとは何が違う？
 2. 何もしていない接続が1つあるだけで、ALTER を流した後にテーブルへのふつうの SELECT まで止まるのはなぜ？（「サービスが止まる仕組み」）
 3. 本番で DDL を流すときに、短い `lock_wait_timeout` を使うと何がよい？（実験2）
-4. `INSTANT`・`INPLACE`・`COPY` は、それぞれ何をしている？ `ALGORITHM` を明示するのはなぜ？
+4. `INSTANT`・`INPLACE`・`COPY` はそれぞれ何をしている？ `ALGORITHM` を明示するのはなぜ？
 5. gh-ost と pt-online-schema-change は、コピーしている間の変更をどうやって追いかけている？
 
 ## この章のキーワード
@@ -312,4 +312,4 @@ SELECT @@lock_wait_timeout;
 - **lock_wait_timeout**: MDL を待つ時間の上限。既定は1年
 - **Online DDL**: ほかの読み書きを止めずにテーブルの定義を変える仕組み
 - **ALGORITHM（INSTANT・INPLACE・COPY）**: ALTER のやり方。定義だけを変える、テーブルの中で作業する、全部コピーする
-- **gh-ost と pt-online-schema-change**: 別のテーブルにコピーして入れ替える道具。変更の追いかけ方が、binlog とトリガーで違う
+- **gh-ost と pt-online-schema-change**: 別のテーブルにコピーして入れ替える道具。変更の追いかけ方が binlog とトリガーで違う

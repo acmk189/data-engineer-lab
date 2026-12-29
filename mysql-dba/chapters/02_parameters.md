@@ -19,7 +19,7 @@ MySQL の中の数字には、大きく2つの種類がある。
 
 ### スコープ: グローバルとセッション
 
-多くのシステム変数は、**グローバルの値**（サーバー全体の値）と **セッションの値**（接続ごとの値）を持っている。セッションの値は、接続した瞬間にグローバルの値からコピーされる。そのあとは、別々の値になる。
+多くのシステム変数は **グローバルの値**（サーバー全体の値）と **セッションの値**（接続ごとの値）を持っている。セッションの値は接続した時点でグローバルの値からコピーされる。そのあとは別々の値になる。
 
 ```text
                        SET GLOBAL long_query_time = 2
@@ -29,11 +29,11 @@ MySQL の中の数字には、大きく2つの種類がある。
 セッション b                                            2（あとから繋いだので 2）
 ```
 
-- `SET GLOBAL 変数 = 値` は、グローバルの値を変える。それより後に繋いだセッションに効く。今繋いでいるセッションの値は変わらない
+- `SET GLOBAL 変数 = 値` はグローバルの値を変える。それより後に繋いだセッションに効く。今繋いでいるセッションの値は変わらない
 - `SET SESSION 変数 = 値`（`SESSION` は省略できる）は、そのセッションの値だけを変える。ほかのセッションには効かない
-- グローバルの値しかない変数もある（`max_connections` や `innodb_buffer_pool_size` など）。こちらは `SET GLOBAL` が、すぐにサーバー全体に効く
+- グローバルの値しかない変数もある（`max_connections` や `innodb_buffer_pool_size` など）。こちらは `SET GLOBAL` がすぐにサーバー全体に効く
 
-ここに、よくある落とし穴がある。アプリケーションの接続プールは、接続を開けたままにして使い回す。`SET GLOBAL long_query_time = 1` で遅いクエリの記録を細かくしたつもりでも、プールの接続は繋いだときの値（10秒）を持ったままなので、アプリケーションのクエリは記録されない。セッションの値を持つ変数を変えたら、効かせたいのは新しい接続か、今ある接続かを考える。
+ここに、見落としやすい点がある。アプリケーションの接続プールは接続を開けたままにして使い回す。`SET GLOBAL long_query_time = 1` で遅いクエリの記録を細かくしたつもりでも、プールの接続は繋いだときの値（10秒）を持ったままなので、アプリケーションのクエリは記録されない。セッションの値を持つ変数を変えたら、効かせたいのは新しい接続か、今ある接続かを考える。
 
 ### 動的と静的
 
@@ -47,7 +47,7 @@ ERROR 1238 (HY000): Variable 'innodb_buffer_pool_chunk_size' is a read only vari
 
 ### 値の出どころ
 
-MySQL は、起動するときに次の順で値を決める。後から読んだ値が優先される。
+MySQL は起動するときに次の順で値を決める。後から読んだ値が優先される。
 
 ```mermaid
 flowchart LR
@@ -76,10 +76,10 @@ flowchart LR
 
 ### SET PERSIST と mysqld-auto.cnf
 
-`SET GLOBAL` で変えた値は、再起動すると消える。再起動しても残したいときは、`SET PERSIST` を使う。`SET GLOBAL` と同じように値を変えたうえで、データディレクトリの `mysqld-auto.cnf`（JSON のファイル）にも書く。起動するときには、設定ファイルより後にこのファイルが読まれる。
+`SET GLOBAL` で変えた値は再起動すると消える。再起動しても残したいときは、`SET PERSIST` を使う。`SET GLOBAL` と同じように値を変えたうえで、データディレクトリの `mysqld-auto.cnf`（JSON のファイル）にも書く。このファイルは起動するときに、設定ファイルより後に読まれる。
 
-- `SET PERSIST_ONLY` は、今の値は変えずに、次の起動のときの値だけを書く。静的な変数にも使える
-- `RESET PERSIST 変数` は、`mysqld-auto.cnf` から消す。動いている値は変わらないので、戻したいなら `SET GLOBAL` も一緒にする
+- `SET PERSIST_ONLY` は今の値を変えずに、次の起動のときの値だけを書く。静的な変数にも使える
+- `RESET PERSIST 変数` は `mysqld-auto.cnf` から値を消す。動いている値は変わらないので、戻したいなら `SET GLOBAL` も一緒にする
 - 書いてある値は `performance_schema.persisted_variables` で見られる
 
 便利な反面、設定が「設定ファイル」と「mysqld-auto.cnf」の2か所に分かれる。どちらで変えたかを記録しておかないと、後で混乱する。
@@ -95,7 +95,7 @@ flowchart LR
 
 ## 手を動かして確かめる
 
-### 実験1: SET GLOBAL は、いま繋いでいるセッションに効くか
+### 実験1: SET GLOBAL は今繋いでいるセッションに効くか
 
 **予想:** A で `SET GLOBAL long_query_time = 2` をした直後に、A のセッションの値はいくつ？ そのあとで繋いだ B はいくつ？ B が `SET SESSION` で変えたら、C はどうなる？
 
@@ -137,7 +137,7 @@ SET GLOBAL long_query_time = 10;
 | B（変えた後に繋いだ） | 2 | 2 |
 | C（B が SET SESSION した後に繋いだ） | 2 | 2 |
 
-A のセッションの値は、繋いだときにコピーした 10 のまま変わらない。B は後から繋いだので 2 になる。B の `SET SESSION` は B の中だけの話なので、C は 2 のまま。接続プールを使うアプリケーションでは、プールの接続が A と同じ状態になっている。
+A のセッションの値は繋いだときにコピーした 10 のまま変わらない。B は後から繋いだので 2 になる。B の `SET SESSION` は B の中だけの話なので、C は 2 のまま。接続プールを使うアプリケーションでは、プールの接続が A と同じ状態になっている。
 
 </details>
 
@@ -160,7 +160,7 @@ SET GLOBAL innodb_buffer_pool_chunk_size = 8388608;
 
 ### 実験3: 値の出どころを調べる
 
-**予想:** `server_id`、`innodb_buffer_pool_size`、`innodb_buffer_pool_instances`、`max_connections`、`log_bin` の値は、それぞれどこから来ている？
+**予想:** `server_id`、`innodb_buffer_pool_size`、`innodb_buffer_pool_instances`、`max_connections`、`log_bin` の値はそれぞれどこから来ている？
 
 ```sql
 SELECT VARIABLE_NAME, VARIABLE_SOURCE, VARIABLE_PATH, SET_TIME
@@ -182,13 +182,13 @@ WHERE VARIABLE_NAME IN ('server_id', 'innodb_buffer_pool_size', 'innodb_buffer_p
 | `max_connections` | COMPILED か DYNAMIC | （なし） |
 | `log_bin` | COMPILED | （なし） |
 
-`max_connections` は、[00章](00_setup.md)や[01章](01_overview.md)の実験で `SET GLOBAL` したなら `DYNAMIC` になっていて、`SET_TIME` に変えた時刻が入っている。既定と同じ 151 に戻しても `DYNAMIC` のまま。「実行中に誰かが触った」という印になる。
+`max_connections` は、[00章](00_setup.md)や[01章](01_overview.md)の実験で `SET GLOBAL` したなら `DYNAMIC` になっていて、`SET_TIME` に変えた時刻が入っている。既定と同じ 151 に戻しても `DYNAMIC` のまま。「実行中に誰かが変えた」ことの目印になる。
 
 `log_bin` は、設定ファイルに `log_bin = binlog` と書いてあるのに `COMPILED` になる。設定ファイルの `log_bin` は binlog のファイル名の指定で、システム変数の `log_bin` とは別物だから（解説の「値の出どころ」の最後）。
 
 </details>
 
-### 実験4: SET PERSIST で、再起動しても値を残す
+### 実験4: SET PERSIST で再起動しても値を残す
 
 **予想:** `SET PERSIST max_connections = 200` をしてから src を再起動すると、値はどうなる？ 出どころはどう表示される？
 
@@ -199,7 +199,7 @@ SET PERSIST max_connections = 200;
 SELECT * FROM performance_schema.persisted_variables;
 ```
 
-別のターミナルで、`mysql-dba/` で src を再起動する（A の接続は切れる）。
+別のターミナルを開いて、`mysql-dba/` で src を再起動する（A の接続は切れる）。
 
 ```bash
 docker compose restart src
@@ -230,7 +230,7 @@ SET GLOBAL max_connections = 151;
 <details>
 <summary>何が起きたか</summary>
 
-再起動しても 200 のままで、出どころは `PERSISTED` になる。`mysqld-auto.cnf` は、次のような JSON になっている（読みやすく改行してある）。
+再起動しても 200 のままで、出どころは `PERSISTED` になる。`mysqld-auto.cnf` は次のような JSON になっている（読みやすく改行してある）。
 
 ```text
 {"Version": 2,
@@ -259,7 +259,7 @@ SET GLOBAL Questions = 0;
 <details>
 <summary>何が起きたか</summary>
 
-`Questions` は、流した文の数だけ増える（`SHOW GLOBAL STATUS` 自体も1つと数える）。`SET GLOBAL Questions = 0` は `ERROR 1193 (HY000): Unknown system variable 'Questions'` になる。ステータス変数はシステム変数ではないので、そもそも `SET` の対象にならない。回数を測りたいときは、前と後の差を取る（[03章](03_observability.md)）。
+`Questions` は流した文の数だけ増える（`SHOW GLOBAL STATUS` 自体も1つと数える）。`SET GLOBAL Questions = 0` は `ERROR 1193 (HY000): Unknown system variable 'Questions'` になる。ステータス変数はシステム変数ではないので、そもそも `SET` の対象にならない。回数を測りたいときは、前と後の差を取る（[03章](03_observability.md)）。
 
 </details>
 
@@ -268,7 +268,7 @@ SET GLOBAL Questions = 0;
 ### 同じところ
 
 - システム変数とステータス変数の区別、グローバルとセッション、動的と静的の考え方は同じ。`SHOW VARIABLES`、`SHOW STATUS`、`performance_schema.variables_info` も同じように使える（`performance_schema` が有効なら。[03章](03_observability.md)）
-- 接続プールの落とし穴も同じ。セッションの値を持つパラメータをパラメータグループで変えても、効くのはそれより後に繋いだ接続になる
+- 接続プールで見落としやすい点も同じ。セッションの値を持つパラメータをパラメータグループで変えても、効くのはそれより後に繋いだ接続になる
 
 ### 違うところ
 
@@ -276,8 +276,8 @@ SET GLOBAL Questions = 0;
   - **DB クラスターのパラメータグループ**: クラスターのすべてのインスタンスに効く
   - **DB パラメータグループ**: インスタンスごとに効く。メモリに関わるもの（`innodb_buffer_pool_size` など）はこちらで、インスタンスごとに違う値にできる
   - クラスターのパラメータグループで変えた値は、DB パラメータグループの既定値より優先される
-- 動的なパラメータは、変えるとすぐに効く（再起動は要らない）。静的なパラメータは、インスタンスを再起動したときに効く。それまでは「再起動待ち」（`pending-reboot`）になる
-- 既定値が、インスタンスクラスのメモリから計算する式になっているものがある。たとえば `innodb_buffer_pool_size` はメモリの4分の3、`max_connections` はメモリから計算した値（[01章](01_overview.md)）。インスタンスを大きくすると、既定値も変わる
+- 動的なパラメータは変えるとすぐに効く（再起動は要らない）。静的なパラメータはインスタンスを再起動したときに効く。それまでは「再起動待ち」（`pending-reboot`）になる
+- 既定値がインスタンスクラスのメモリから計算する式になっているものがある。たとえば `innodb_buffer_pool_size` はメモリの4分の3、`max_connections` はメモリから計算した値（[01章](01_overview.md)）。インスタンスを大きくすると、既定値も変わる
 - 変えられないパラメータや、使えなくなっているパラメータがある
 - 動いている間に `SET GLOBAL` で変える運用はしない。インスタンスは再起動（メンテナンスやフェイルオーバー）でパラメータグループの値に戻るし、インスタンスごとに値がずれてしまう。変えるならパラメータグループで変える
 - 管理用のマスターユーザーは `SUPER` を持たない。グローバルな変数を `SET GLOBAL` や `SET PERSIST` で変えようとしても、多くは権限のエラー（1227）になる。`SUPER` が要る操作の一部は、`mysql.rds_*` のストアドプロシージャで代わりにやる。binlog の保持期間を決める `mysql.rds_set_configuration`（[20章](20_binlog_basics.md)）、レプリケーションのエラーを飛ばす `mysql.rds_skip_repl_error`（[31章](31_replication_trouble.md)）、接続を切る `mysql.rds_kill` など。この環境では DBA の立場で操作するために root を使っているので、ここが違う
@@ -303,8 +303,8 @@ SELECT VARIABLE_NAME, VARIABLE_SOURCE FROM performance_schema.variables_info
 WHERE VARIABLE_NAME IN ('innodb_buffer_pool_size', 'max_connections', 'long_query_time');
 ```
 
-- バッファプールの大きさが、インスタンスのメモリのおよそ4分の3になっているか
-- `VARIABLE_SOURCE` が、Aurora ではどう表示されるか（パラメータグループの値がどの出どころとして見えるか）
+- バッファプールの大きさがインスタンスのメモリのおよそ4分の3になっているか
+- `VARIABLE_SOURCE` が Aurora ではどう表示されるか（パラメータグループの値がどの出どころとして見えるか）
 
 業務の Aurora で見た値はこのリポジトリに書かない。
 
@@ -328,7 +328,7 @@ WHERE VARIABLE_NAME IN ('innodb_buffer_pool_size', 'max_connections', 'long_quer
 
 - **システム変数**: サーバーの動きを決める設定。`SHOW VARIABLES` や `SELECT @@変数名` で見る
 - **ステータス変数**: サーバーの状態や、起動してからの回数。`SHOW STATUS` で見る。設定はできない
-- **グローバルとセッション**: サーバー全体の値と、接続ごとの値。セッションの値は、接続したときにグローバルの値からコピーされる
+- **グローバルとセッション**: サーバー全体の値と、接続ごとの値。セッションの値は接続したときにグローバルの値からコピーされる
 - **動的と静的**: 動いている間に変えられるか、起動するときにしか決められないか
 - **SET PERSIST**: 値を変えて、再起動しても残るように `mysqld-auto.cnf` にも書く
 - **variables_info**: 変数の値がどこから来たか（設定ファイル、実行中の変更など）を表す performance_schema のテーブル
