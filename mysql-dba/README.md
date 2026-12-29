@@ -63,7 +63,7 @@ make a       # ソースに入る
 
 ポートがほかのものとぶつかるときは、`.env.example` を `.env` にコピーして番号を変える。
 
-データは、ルートの SQL の問題と同じ架空の EC サイトの注文データ（[`../data/`](../data/README.md)）を使う。レプリカは空から始めて、ソースの binlog を全部流し込んで同じ中身になる。
+データはルートの SQL の問題と同じ架空の EC サイトの注文データ（[`../data/`](../data/README.md)）を使う。レプリカは空の状態から始めて、ソースの binlog を全部流し込むことで、同じ中身になる。
 
 ## よく使うコマンド
 
@@ -84,8 +84,8 @@ make lint       # 章のファイルの形と、ホストで動くスクリプ�
 
 ## Aurora とバージョン
 
-- 実験は MySQL 8.4 LTS（8.4.13）で動かす。Aurora MySQL には v3（MySQL 8.0 互換）と 8.4 互換版がある。32章だけ 8.0（8.0.46）も使う
-- 8.0 / Aurora v3 とはコマンドの名前が変わったところがある。たとえば `SHOW MASTER STATUS` は `SHOW BINARY LOG STATUS` に、`CHANGE MASTER TO` は `CHANGE REPLICATION SOURCE TO` になった。章の中で注記する
+- 実験は MySQL 8.4 LTS（8.4.13）で動かす。32章だけ 8.0（8.0.46）も使う。Aurora MySQL には v3（MySQL 8.0 互換）と 8.4 互換版がある
+- 8.4 では、8.0 や Aurora v3 とコマンドの名前が変わったところがある。たとえば `SHOW MASTER STATUS` は `SHOW BINARY LOG STATUS` に、`CHANGE MASTER TO` は `CHANGE REPLICATION SOURCE TO` になった。章の中で注記する
 - Aurora はストレージの作りが違う（redo の書き先、リーダーとの同期など）。Docker で再現できるのは普通の MySQL と共通の部分で、違うところは各章の「Aurora ではどうなる？」で扱う
 - EXPLAIN とインデックス設計は [`../rdbms/`](../rdbms/README.md) で扱う。このトラックでは扱わない
 
@@ -101,7 +101,7 @@ make lint       # 章のファイルの形と、ホストで動くスクリプ�
 
 - **業務の Aurora で見た値（設定値、件数、クエリ）は、このリポジトリに書かない。** このリポジトリは公開している。`notes/` も同じ
 - 書籍の本文は写さない。MySQL の公式マニュアルや AWS のドキュメントへのリンクは付けてよい
-- 実験で測る時間は、環境によって変わる。解説には傾向だけを書いてあるので、具体的な数字は自分の環境で測る
+- 実験で測る時間は環境によって変わる。解説には傾向だけを書いてあるので、具体的な数字は自分の環境で測る
 
 ## 動作確認した環境
 
@@ -109,4 +109,4 @@ make lint       # 章のファイルの形と、ホストで動くスクリプ�
 - 道具コンテナ: Ubuntu 26.04（MySQL のクライアント 8.4.13、sysbench 1.0.20、Python 3.14、pymysql 1.2.4、mysql-replication 1.0.17）
 - 42章: Kafka 4.1.1（公式イメージ、KRaft）、Debezium の MySQL コネクタ 3.7.1.Final
 - 2026-11-21 に、`make reset` のあと `make verify` を2回続けて流して、全章の確認が2回とも通ることを確かめた（bg と cdc のプロファイルを使う章も含む）
-- 確かめたのは Linux（x86_64）の Docker の上。Apple Silicon の Mac では、まだ流していない。使うイメージに arm64 版があることと、ホストで動くスクリプトが macOS の bash 3.2 と BSD の `date`・`wc` でも動く書き方になっていること（`make lint`）は確かめてある
+- 確かめたのは Linux（x86_64）の Docker の上。Apple Silicon の Mac ではまだ流していない。使うイメージに arm64 版があることと、ホストで動くスクリプトが macOS の bash 3.2 と BSD の `date`・`wc` でも動く書き方になっていること（`make lint`）は確かめてある
