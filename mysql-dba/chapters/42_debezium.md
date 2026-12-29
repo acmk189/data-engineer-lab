@@ -230,12 +230,12 @@ make state
 
 ### 違うところ
 
-- **binlog を有効にするところから**: Aurora では binlog が既定で OFF なので、クラスターのパラメータグループで有効にして、再起動する（[20章](20_binlog_basics.md)）
-- **スナップショットのロック**: RDS や Aurora では全体の読み取りのロック（`FLUSH TABLES WITH READ LOCK`）を使えないので、Debezium はテーブルごとのロックに切り替えてスナップショットを取る。そのために `LOCK TABLES` の権限が要る（この環境の `cdc` ユーザーにも付けてある）
-- **AWS DMS**: 移し方の種類に、全部を移す（full-load）、変更だけを写す（cdc）、全部を移してから変更を写し続ける（full-load-and-cdc）がある。CDC には `REPLICATION CLIENT` と `REPLICATION SLAVE` の権限、ROW と FULL が要る。どこまで読んだかはタスクの CDC のリカバリーのチェックポイントとして残って、そこから再開できる。全部を移している途中でソースが止まると、タスクはエラーにならずに終わるのに、ターゲットがずれていることがある（AWS のドキュメントの注意）
-- **ゼロ ETL 統合**: 送り先は Amazon Redshift か Amazon SageMaker Lakehouse。最初に全部を読み込んだ後は、Aurora に書かれた変更を数秒のうちに写し続ける。Aurora MySQL では、拡張バイナリログと行の形の設定（ROW、FULL、`binlog_row_metadata=FULL`）が要る（[40章](40_cdc_mechanics.md)）
+- binlog を有効にするところから始める。Aurora では binlog が既定で OFF なので、クラスターのパラメータグループで有効にして、再起動する（[20章](20_binlog_basics.md)）
+- スナップショットのロック: RDS や Aurora では全体の読み取りのロック（`FLUSH TABLES WITH READ LOCK`）を使えないので、Debezium はテーブルごとのロックに切り替えてスナップショットを取る。そのために `LOCK TABLES` の権限が要る（この環境の `cdc` ユーザーにも付けてある）
+- AWS DMS: 移し方の種類に、全部を移す（full-load）、変更だけを写す（cdc）、全部を移してから変更を写し続ける（full-load-and-cdc）がある。CDC には `REPLICATION CLIENT` と `REPLICATION SLAVE` の権限、ROW と FULL が要る。どこまで読んだかはタスクの CDC のリカバリーのチェックポイントとして残って、そこから再開できる。全部を移している途中でソースが止まると、タスクはエラーにならずに終わるのに、ターゲットがずれていることがある（AWS のドキュメントの注意）
+- ゼロ ETL 統合: 送り先は Amazon Redshift か Amazon SageMaker Lakehouse。最初に全部を読み込んだ後は、Aurora に書かれた変更を数秒のうちに写し続ける。Aurora MySQL では、拡張バイナリログと行の形の設定（ROW、FULL、`binlog_row_metadata=FULL`）が要る（[40章](40_cdc_mechanics.md)）
 
-- **8.4 互換版**: 同じ。AWS のドキュメントによると、8.4 互換版は最新の v3 と同じ Aurora の機能を持つ（違うのは例外の一覧にあるものだけ。[00章](00_setup.md)）
+- 8.4 互換版: 同じ。AWS のドキュメントによると、8.4 互換版は最新の v3 と同じ Aurora の機能を持つ（違うのは例外の一覧にあるものだけ。[00章](00_setup.md)）
 
 ### 業務の Aurora で見てみるなら
 

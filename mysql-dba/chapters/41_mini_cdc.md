@@ -23,9 +23,9 @@ flowchart LR
 
 中身は3つの部分に分かれる。
 
-- **レプリカのふりをするところ**: `BinLogStreamReader` に、`cdc` ユーザー、名乗る `server_id`（4141）、どこから読むかの GTID の集まり（`auto_position`）を渡す。ソースから見ると、[30章](30_replication.md)のレプリカと同じ
-- **行の変更を読み解くところ**: `Gtid` のイベントで今のトランザクションの GTID を覚えて、`Write_rows`、`Update_rows`、`Delete_rows` のイベントの行を、`op`（`c`、`u`、`d`）と `before`、`after` を持つ JSON にして出す。DDL は `Query` のイベントの文を `op: "ddl"` として出す
-- **どこまで読んだかを覚えるところ**: `Xid` のイベント（トランザクションの終わり）や DDL が来るたびに、そのトランザクションの GTID を「読み終わった集まり」に足して、オフセットのファイルに書く。起動し直すと、その集まりの続きから読む
+- レプリカのふりをするところ: `BinLogStreamReader` に、`cdc` ユーザー、名乗る `server_id`（4141）、どこから読むかの GTID の集まり（`auto_position`）を渡す。ソースから見ると、[30章](30_replication.md)のレプリカと同じ
+- 行の変更を読み解くところ: `Gtid` のイベントで今のトランザクションの GTID を覚えて、`Write_rows`、`Update_rows`、`Delete_rows` のイベントの行を、`op`（`c`、`u`、`d`）と `before`、`after` を持つ JSON にして出す。DDL は `Query` のイベントの文を `op: "ddl"` として出す
+- どこまで読んだかを覚えるところ: `Xid` のイベント（トランザクションの終わり）や DDL が来るたびに、そのトランザクションの GTID を「読み終わった集まり」に足して、オフセットのファイルに書く。起動し直すと、その集まりの続きから読む
 
 ```python
 elif isinstance(event, XidEvent):
@@ -265,7 +265,7 @@ DROP DATABASE IF EXISTS dba41;
 
 `sql_require_primary_key` は MySQL 8.0.13 からある変数。Aurora で設定できるかは、使っているパラメータグループで確かめる。
 
-- **8.4 互換版**: 同じ。AWS のドキュメントによると、8.4 互換版は最新の v3 と同じ Aurora の機能を持つ（違うのは例外の一覧にあるものだけ。[00章](00_setup.md)）
+- 8.4 互換版: 同じ。AWS のドキュメントによると、8.4 互換版は最新の v3 と同じ Aurora の機能を持つ（違うのは例外の一覧にあるものだけ。[00章](00_setup.md)）
 
 ### 業務の Aurora で見てみるなら
 

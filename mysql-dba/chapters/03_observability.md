@@ -33,8 +33,8 @@
 
 performance_schema は MySQL のプログラムのあちこちに埋め込まれた計測器の集まりで、結果を `performance_schema` データベースのテーブルとして見せる。2つの設定で、何を記録するかを決める。
 
-- **instruments（計測する場所）**: 「SELECT 文の実行」「redo ログのファイルへの書き込み」「メタデータロックの待ち」のような、計測する箇所。`performance_schema.setup_instruments` で、どれを有効にするかを決める
-- **consumers（記録する先）**: 計測した結果を、どのテーブルに残すか。「今実行中のもの」「直近の履歴」「集計」などがあって、`performance_schema.setup_consumers` で決める
+- instruments（計測する場所）: 「SELECT 文の実行」「redo ログのファイルへの書き込み」「メタデータロックの待ち」のような、計測する箇所。`performance_schema.setup_instruments` で、どれを有効にするかを決める
+- consumers（記録する先）: 計測した結果を、どのテーブルに残すか。「今実行中のもの」「直近の履歴」「集計」などがあって、`performance_schema.setup_consumers` で決める
 
 ```mermaid
 flowchart LR
@@ -312,16 +312,16 @@ Aurora の Database Insights に出る待機イベントも、こういう名前
 
 ### 違うところ
 
-- **画面で見る道具**: AWS は Performance Insights の終了を告知していて、CloudWatch Database Insights（Advanced モード）への移行を案内している。どちらもデータベースの負荷（同時に動いているセッションの数の平均）を、待機イベントごと、SQL ごと、ユーザーごとなどに分けて、時間を追って見せる。中身はこの章の performance_schema の待ちとクエリの集計を、時間ごとに取ったものと考えてよい
-- **performance_schema の扱い**: Aurora では、performance_schema を Performance Insights（Database Insights）に自動で管理させるか、自分で管理するかを選ぶ。performance_schema の有効・無効を変えると、再起動が要る。無効だと、細かい待機イベントは見られない
-- **Aurora 独自の待機イベント**: ストレージの作りが違うので、Aurora にしかない待ちがある
+- 画面で見る道具: AWS は Performance Insights の終了を告知していて、CloudWatch Database Insights（Advanced モード）への移行を案内している。どちらもデータベースの負荷（同時に動いているセッションの数の平均）を、待機イベントごと、SQL ごと、ユーザーごとなどに分けて、時間を追って見せる。中身はこの章の performance_schema の待ちとクエリの集計を、時間ごとに取ったものと考えてよい
+- performance_schema の扱い: Aurora では、performance_schema を Performance Insights（Database Insights）に自動で管理させるか、自分で管理するかを選ぶ。performance_schema の有効・無効を変えると、再起動が要る。無効だと、細かい待機イベントは見られない
+- Aurora 独自の待機イベント: ストレージの作りが違うので、Aurora にしかない待ちがある
   - `io/redo_log_flush`（v3 の名前。v2 では `io/aurora_redo_log_flush`）: コミットのときに、redo を Aurora のストレージに書き終わるのを待っている。小さいコミットが多いと増える。書き込みをまとめて、コミットの回数を減らすのが対策になる（[12章](12_redo.md)）
   - `io/aurora_respond_to_client`: 結果をクライアントに送り終わるのを待っている。クライアント側やネットワークが遅いと増える
   - メタデータロックの待ち（`synch/cond/sql/MDL_context::COND_wait_status`）のように、普通の MySQL と同じ名前のものも多い（[15章](15_mdl_online_ddl.md)）
-- **スロークエリログ**: `slow_query_log` や `long_query_time` はパラメータグループで設定する。ログのファイルはコンソールから見たり、CloudWatch Logs に送ったりする
-- **INNODB STATUS**: 使えるけれど、LOG の節の数字（チェックポイントなど）は、ストレージの作りが違うので、普通の MySQL と同じ意味では読めない（[12章](12_redo.md)）
+- スロークエリログ: `slow_query_log` や `long_query_time` はパラメータグループで設定する。ログのファイルはコンソールから見たり、CloudWatch Logs に送ったりする
+- INNODB STATUS: 使えるけれど、LOG の節の数字（チェックポイントなど）は、ストレージの作りが違うので、普通の MySQL と同じ意味では読めない（[12章](12_redo.md)）
 
-- **8.4 互換版**: 同じ。AWS のドキュメントによると、8.4 互換版は最新の v3 と同じ Aurora の機能を持つ（違うのは例外の一覧にあるものだけ。[00章](00_setup.md)）
+- 8.4 互換版: 同じ。AWS のドキュメントによると、8.4 互換版は最新の v3 と同じ Aurora の機能を持つ（違うのは例外の一覧にあるものだけ。[00章](00_setup.md)）
 
 ### 業務の Aurora で見てみるなら
 

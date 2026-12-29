@@ -76,9 +76,9 @@ CDC のツールは受け取った変更を流し終えるたびに、「どこ�
 
 ### 順番と重複
 
-- **順番**: 変更は binlog の順、つまりソースでコミットした順に届く。1つのトランザクションの中の行も変えた順に並ぶ
-- **重複**: 多くの CDC のツールが約束しているのは「少なくとも1回は届く」（at-least-once）。変更を流してから、オフセットを保存するまでの間に落ちると、起動し直したときに同じ変更をもう一度流す。だから、受け取る側は、同じ変更が2回来ても結果が変わらないように作る（主キーで上書きする、など。冪等にする）
-- **大きいトランザクション**: コミットのときに、何十万行分の変更がまとめて届く（[22章](22_commit.md)）
+- 順番: 変更は binlog の順、つまりソースでコミットした順に届く。1つのトランザクションの中の行も変えた順に並ぶ
+- 重複: 多くの CDC のツールが約束しているのは「少なくとも1回は届く」（at-least-once）。変更を流してから、オフセットを保存するまでの間に落ちると、起動し直したときに同じ変更をもう一度流す。だから、受け取る側は、同じ変更が2回来ても結果が変わらないように作る（主キーで上書きする、など。冪等にする）
+- 大きいトランザクション: コミットのときに、何十万行分の変更がまとめて届く（[22章](22_commit.md)）
 
 ## 手を動かして確かめる
 
@@ -222,16 +222,16 @@ DROP DATABASE IF EXISTS dba40;
 
 ### 違うところ
 
-- **binlog は既定で OFF**: クラスターのパラメータグループで `binlog_format` を ROW にして、再起動する（[20章](20_binlog_basics.md)）
-- **保持期間**: `CALL mysql.rds_set_configuration('binlog retention hours', 24);` のように決める（最大 2160時間）。AWS の DMS の説明でも、AWS の管理するデータベースは binlog をできるだけ早く消すので、保持期間を延ばすよう書かれている
-- **AWS DMS の要件**: CDC には `binlog_format=ROW` と `binlog_row_image=FULL` が要る。Aurora MySQL の拡張バイナリログには対応していない
-- **ゼロ ETL 統合**: Redshift などへの連携を AWS が自動でする仕組み。スナップショットとその後の変更のつなぎも AWS の側でやる。Aurora MySQL ではクラスターのパラメータグループに次の値が要る
+- binlog は既定で OFF。クラスターのパラメータグループで `binlog_format` を ROW にして、再起動する（[20章](20_binlog_basics.md)）
+- 保持期間: `CALL mysql.rds_set_configuration('binlog retention hours', 24);` のように決める（最大 2160時間）。AWS の DMS の説明でも、AWS の管理するデータベースは binlog をできるだけ早く消すので、保持期間を延ばすよう書かれている
+- AWS DMS の要件: CDC には `binlog_format=ROW` と `binlog_row_image=FULL` が要る。Aurora MySQL の拡張バイナリログには対応していない
+- ゼロ ETL 統合: Redshift などへの連携を AWS が自動でする仕組み。スナップショットとその後の変更のつなぎも AWS の側でやる。Aurora MySQL ではクラスターのパラメータグループに次の値が要る
   - 拡張バイナリログ: `aurora_enhanced_binlog=1`、`binlog_backup=0`、`binlog_replication_globaldb=0`
   - 行の形: `binlog_format=ROW`、`binlog_row_image=FULL`、`binlog_row_metadata=FULL`（MINIMAL のままだと、binlog に列の名前が入らない。[41章](41_mini_cdc.md)の実験1）
   - 使わないもの: `binlog_transaction_compression` を ON にしない。`binlog_row_value_options` を `PARTIAL_JSON` にしない
-- **拡張バイナリログのファイルは、バックアップやクローンに入らない**: 復元したクラスターやクローンでは、元のクラスターの binlog の続きは読めない（[20章](20_binlog_basics.md)）
+- 拡張バイナリログのファイルは、バックアップやクローンに入らない。復元したクラスターやクローンでは、元のクラスターの binlog の続きは読めない（[20章](20_binlog_basics.md)）
 
-- **8.4 互換版**: 同じ。AWS のドキュメントによると、8.4 互換版は最新の v3 と同じ Aurora の機能を持つ（違うのは例外の一覧にあるものだけ。[00章](00_setup.md)）
+- 8.4 互換版: 同じ。AWS のドキュメントによると、8.4 互換版は最新の v3 と同じ Aurora の機能を持つ（違うのは例外の一覧にあるものだけ。[00章](00_setup.md)）
 
 ### 業務の Aurora で見てみるなら
 

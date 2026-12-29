@@ -12,8 +12,8 @@
 
 同じ変更が redo ログ（InnoDB）と binlog（サーバー層）の2か所に書かれる（[20章](20_binlog_basics.md)）。もし落ちた後に、この2つの中身が食い違っていたら困る。
 
-- **binlog にあって、InnoDB にない**: レプリカは binlog を受け取って反映しているので、レプリカにはあるのに、ソースにはない行ができる
-- **InnoDB にあって、binlog にない**: ソースにはあるのに、レプリカには届かない。binlog を流し直す復旧（[20章](20_binlog_basics.md)）でも戻ってこない
+- binlog にあって、InnoDB にない: レプリカは binlog を受け取って反映しているので、レプリカにはあるのに、ソースにはない行ができる
+- InnoDB にあって、binlog にない: ソースにはあるのに、レプリカには届かない。binlog を流し直す復旧（[20章](20_binlog_basics.md)）でも戻ってこない
 
 どちらも、レプリカとソースの中身がずれる。そこで MySQL は1つのトランザクションのコミットを2段階に分けて、2つのログをそろえている。
 
@@ -57,9 +57,9 @@ sequenceDiagram
 
 そこで、同じころにコミットしようとしているトランザクションをまとめて、1回の fsync で済ませる。これを **グループコミット** と呼ぶ。コミットは3つの段階に分かれていて、段階ごとに順番待ちの列がある。列の先頭に来たセッション（リーダー）が、後ろに並んだ分もまとめて片付ける。
 
-1. **flush**: 並んだトランザクションの binlog キャッシュを、順に binlog のファイルに書く
-2. **sync**: binlog をグループでまとめて1回だけ fsync する。`binlog_group_commit_sync_delay`（マイクロ秒、既定は0）を設定すると、fsync の前にその時間だけ待って、グループを大きくする
-3. **commit**: binlog に書いた順番どおりに、InnoDB で確定する（`binlog_order_commits`）
+1. flush: 並んだトランザクションの binlog キャッシュを、順に binlog のファイルに書く
+2. sync: binlog をグループでまとめて1回だけ fsync する。`binlog_group_commit_sync_delay`（マイクロ秒、既定は0）を設定すると、fsync の前にその時間だけ待って、グループを大きくする
+3. commit: binlog に書いた順番どおりに、InnoDB で確定する（`binlog_order_commits`）
 
 1本の接続から順にコミットするだけなら、まとめる相手がいないので、1件ごとに fsync する。同時にたくさんの接続がコミットすると、1回の fsync の間に後ろに次の分がたまって、自然にまとまる。`binlog_group_commit_sync_delay` を大きくすると、fsync はさらに減るけれど、1件ごとのコミットは待つ分だけ遅くなる。
 
@@ -71,10 +71,10 @@ sequenceDiagram
 
 キャッシュの中身はコミットの flush の段階で、まとめて binlog に書く。だから、1つのトランザクションで何十万行も変えると、コミットのときに何十MB も書くことになる。大きいトランザクションが嫌われる理由はここから来ている。
 
-- **コミットが重い**: 何十MB を一度に書く。binlog には順番に書くので、その間に来たほかのセッションのコミットも待たされる
-- **レプリカが遅れる**: レプリカは1つのトランザクションを分けて反映できない。反映し終わるまでは、その変更はレプリカから全く見えず、後ろに続くトランザクションも待たされる
-- **CDC に一度に押し寄せる**: CDC のツールには、何十万行分の変更が一度に届く。下流のシステムが処理しきれないことがある（[40章](40_cdc_mechanics.md)）
-- **binlog のファイルが大きくなる**: トランザクションは途中で分けずに1つのファイルに書くので、`max_binlog_size` を超える
+- コミットが重い。何十MB を一度に書く。binlog には順番に書くので、その間に来たほかのセッションのコミットも待たされる
+- レプリカが遅れる。レプリカは1つのトランザクションを分けて反映できない。反映し終わるまでは、その変更はレプリカから全く見えず、後ろに続くトランザクションも待たされる
+- CDC に一度に押し寄せる。CDC のツールには、何十万行分の変更が一度に届く。下流のシステムが処理しきれないことがある（[40章](40_cdc_mechanics.md)）
+- binlog のファイルが大きくなる。トランザクションは途中で分けずに1つのファイルに書くので、`max_binlog_size` を超える
 
 大きい `UPDATE` や `DELETE` は主キーの範囲で区切って、数千行くらいずつの小さいトランザクションに分けて流すのが定石。
 
@@ -242,13 +242,13 @@ SET GLOBAL sync_binlog = 1;
 
 ### 違うところ
 
-- **sync_binlog は変えられない**: Aurora MySQL のパラメータの一覧で、変更できないものになっている
-- **innodb_flush_log_at_trx_commit の意味が違う**: Aurora では「ストレージの確認を待つかどうか」の設定になっている。v3 で 1 以外にするには、先に `innodb_trx_commit_allow_data_loss` を 1 にする必要がある（[12章](12_redo.md)）
-- **binlog_group_commit_sync_delay は変えられる**: Aurora MySQL 3 ではクラスターのパラメータで設定できる。AWS の説明によると、待つほどトランザクションがまとまって、レプリカで並べて反映しやすくなる代わりに、ソースのコミットが少し遅くなる（COMMIT_ORDER の方式のとき）
-- **拡張バイナリログ（enhanced binlog）**: binlog とトランザクションのログをストレージに並べて書く。binlog を ON にしたときのコミットの負担が小さくなり、再起動のときの binlog の復旧も速くなる。使うときの設定は `aurora_enhanced_binlog=1`、`binlog_backup=0`、`binlog_replication_globaldb=0`（[20章](20_binlog_basics.md)）。制限の一覧には `binlog_group_commit_sync_delay` と `binlog_group_commit_sync_no_delay_count` が入っている
-- **再起動に時間がかかる**: binlog を ON にすると、予期しない再起動の後に、この章の XA の復旧（binlog の復旧）が要る（[20章](20_binlog_basics.md)）
+- sync_binlog は変えられない。Aurora MySQL のパラメータの一覧で、変更できないものになっている
+- innodb_flush_log_at_trx_commit の意味が違う。Aurora では「ストレージの確認を待つかどうか」の設定になっている。v3 で 1 以外にするには、先に `innodb_trx_commit_allow_data_loss` を 1 にする必要がある（[12章](12_redo.md)）
+- binlog_group_commit_sync_delay は変えられる。Aurora MySQL 3 ではクラスターのパラメータで設定できる。AWS の説明によると、待つほどトランザクションがまとまって、レプリカで並べて反映しやすくなる代わりに、ソースのコミットが少し遅くなる（COMMIT_ORDER の方式のとき）
+- 拡張バイナリログ（enhanced binlog）: binlog とトランザクションのログをストレージに並べて書く。binlog を ON にしたときのコミットの負担が小さくなり、再起動のときの binlog の復旧も速くなる。使うときの設定は `aurora_enhanced_binlog=1`、`binlog_backup=0`、`binlog_replication_globaldb=0`（[20章](20_binlog_basics.md)）。制限の一覧には `binlog_group_commit_sync_delay` と `binlog_group_commit_sync_no_delay_count` が入っている
+- 再起動に時間がかかる。binlog を ON にすると、予期しない再起動の後に、この章の XA の復旧（binlog の復旧）が要る（[20章](20_binlog_basics.md)）
 
-- **8.4 互換版**: 同じ。AWS のドキュメントによると、8.4 互換版は最新の v3 と同じ Aurora の機能を持つ（違うのは例外の一覧にあるものだけ。[00章](00_setup.md)）
+- 8.4 互換版: 同じ。AWS のドキュメントによると、8.4 互換版は最新の v3 と同じ Aurora の機能を持つ（違うのは例外の一覧にあるものだけ。[00章](00_setup.md)）
 
 ### 業務の Aurora で見てみるなら
 

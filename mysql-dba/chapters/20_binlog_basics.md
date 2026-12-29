@@ -54,9 +54,9 @@ binlog はサーバー層のものなので、ストレージエンジンが何�
 
 ### binlog の3つの使い道
 
-1. **レプリケーション**: レプリカが binlog を受け取って、同じ変更を順に反映する（[30章](30_replication.md)）
-2. **ある時点までの復旧**（point-in-time recovery、PITR）: バックアップを戻した後、バックアップを取った時点から先の binlog を `mysqlbinlog` で読み出して流し直す。止めたい時点（誤って `DELETE` を流す直前など）を `--stop-datetime` や `--stop-position` で指定すると、その直前の状態まで戻せる
-3. **CDC**（Change Data Capture）: ツールがレプリカのふりをして binlog を受け取り、変更を DWH や検索エンジンなどの別のシステムに流す（[40章](40_cdc_mechanics.md)）
+1. レプリケーション: レプリカが binlog を受け取って、同じ変更を順に反映する（[30章](30_replication.md)）
+2. ある時点までの復旧（point-in-time recovery、PITR）: バックアップを戻した後、バックアップを取った時点から先の binlog を `mysqlbinlog` で読み出して流し直す。止めたい時点（誤って `DELETE` を流す直前など）を `--stop-datetime` や `--stop-position` で指定すると、その直前の状態まで戻せる
+3. CDC（Change Data Capture）: ツールがレプリカのふりをして binlog を受け取り、変更を DWH や検索エンジンなどの別のシステムに流す（[40章](40_cdc_mechanics.md)）
 
 どれも「必要な binlog が残っていること」と「変更がコミットした順に漏れなく書かれていること」が前提になっている。
 
@@ -86,8 +86,8 @@ binlog は番号の付いたファイルに追記していく。
 
 binlog はたまっていく一方なので、どこかで消す。
 
-- **保持期間**: `binlog_expire_logs_seconds`（既定は 2,592,000 秒 = 30日）より古いファイルは、自動で消える（`binlog_expire_logs_auto_purge` が ON のとき）。消すかどうかを確かめるのは、ローテーションのときと起動のとき
-- **手で消す**: `PURGE BINARY LOGS TO 'binlog.000037'`（このファイルより前を全部消す）か、`PURGE BINARY LOGS BEFORE '2026-11-01 00:00:00'`（その日時より前のファイルを消す）。ファイルを `rm` で直接消してはいけない。`binlog.index` と食い違ってしまう
+- 保持期間: `binlog_expire_logs_seconds`（既定は 2,592,000 秒 = 30日）より古いファイルは、自動で消える（`binlog_expire_logs_auto_purge` が ON のとき）。消すかどうかを確かめるのは、ローテーションのときと起動のとき
+- 手で消す方法: `PURGE BINARY LOGS TO 'binlog.000037'`（このファイルより前を全部消す）か、`PURGE BINARY LOGS BEFORE '2026-11-01 00:00:00'`（その日時より前のファイルを消す）。ファイルを `rm` で直接消してはいけない。`binlog.index` と食い違ってしまう
 
 消すときに気をつけるのは、**まだ誰かが読んでいるかもしれない** こと。接続しているレプリカが今読んでいるファイルは PURGE でも消えないけれど、止まっているレプリカや、しばらく繋いでいない CDC のツールが次に読むはずのファイルは消えてしまう。
 
@@ -253,14 +253,14 @@ make state
 
 ### 違うところ
 
-- **既定で OFF**: Aurora MySQL では `binlog_format` の既定が OFF になっている。クラスターの中のリーダーへの複製にも、ある時点への復元（PITR）にも、binlog を使わないため。ON にすると、予期しない再起動の後に binlog の復旧が要るので、再起動に時間がかかる。外へのレプリケーションが要らないなら OFF のままにするよう、AWS は勧めている
-- **ON にする方法**: カスタムの DB クラスターのパラメータグループで、`binlog_format` を ROW などにする（既定のパラメータグループは変えられない）。Aurora では静的なパラメータなので、OFF から変えたらクラスターを再起動する。`binlog_format` を ROW などにすると、`log_bin` も ON になる
-- **保持期間**: `binlog_expire_logs_seconds` ではなく、`CALL mysql.rds_set_configuration('binlog retention hours', 24);` のように時間で決める。Aurora MySQL 3 では最大 2160時間（90日）。今の値は `CALL mysql.rds_show_configuration;` で見る
-- **拡張バイナリログ（enhanced binlog）**: Aurora MySQL 3.03.1 以降で使える。`aurora_enhanced_binlog=1`、`binlog_backup=0`、`binlog_replication_globaldb=0` にすると、binlog とトランザクションのログを並べてストレージに書いて、binlog を ON にしたときの負担を小さくする。ただし、拡張バイナリログのファイルはバックアップに入らないので、復元やクローンの後には残っていない。グローバルデータベースのセカンダリにも複製されない。バックトラックを有効にしたクラスターでは使えない
-- **リーダーに binlog は要らない**: リーダーはライターと同じクラスターボリュームを読む。ライターがストレージに送る redo の流れをリーダーも受け取って、自分のキャッシュにあるページだけを更新する（[01章](01_overview.md)）。binlog を受け取って変更をやり直す普通のレプリカとは、仕組みが違う
-- **Blue/Green**: ブルーからグリーンへの変更は binlog のレプリケーションで流すので、ON が必須。形式は ROW が勧められていて、保持期間を NULL 以外にしておくことも勧められている（[32章](32_upgrade.md)）
+- Aurora MySQL では `binlog_format` の既定が OFF になっている。クラスターの中のリーダーへの複製にも、ある時点への復元（PITR）にも、binlog を使わないため。ON にすると、予期しない再起動の後に binlog の復旧が要るので、再起動に時間がかかる。外へのレプリケーションが要らないなら OFF のままにするよう、AWS は勧めている
+- ON にする方法: カスタムの DB クラスターのパラメータグループで、`binlog_format` を ROW などにする（既定のパラメータグループは変えられない）。Aurora では静的なパラメータなので、OFF から変えたらクラスターを再起動する。`binlog_format` を ROW などにすると、`log_bin` も ON になる
+- 保持期間: `binlog_expire_logs_seconds` ではなく、`CALL mysql.rds_set_configuration('binlog retention hours', 24);` のように時間で決める。Aurora MySQL 3 では最大 2160時間（90日）。今の値は `CALL mysql.rds_show_configuration;` で見る
+- 拡張バイナリログ（enhanced binlog）: Aurora MySQL 3.03.1 以降で使える。`aurora_enhanced_binlog=1`、`binlog_backup=0`、`binlog_replication_globaldb=0` にすると、binlog とトランザクションのログを並べてストレージに書いて、binlog を ON にしたときの負担を小さくする。ただし、拡張バイナリログのファイルはバックアップに入らないので、復元やクローンの後には残っていない。グローバルデータベースのセカンダリにも複製されない。バックトラックを有効にしたクラスターでは使えない
+- リーダーに binlog は要らない。リーダーはライターと同じクラスターボリュームを読む。ライターがストレージに送る redo の流れをリーダーも受け取って、自分のキャッシュにあるページだけを更新する（[01章](01_overview.md)）。binlog を受け取って変更をやり直す普通のレプリカとは、仕組みが違う
+- Blue/Green: ブルーからグリーンへの変更は binlog のレプリケーションで流すので、ON が必須。形式は ROW が勧められていて、保持期間を NULL 以外にしておくことも勧められている（[32章](32_upgrade.md)）
 
-- **8.4 互換版**: 同じ。AWS のドキュメントによると、8.4 互換版は最新の v3 と同じ Aurora の機能を持つ（違うのは例外の一覧にあるものだけ。[00章](00_setup.md)）
+- 8.4 互換版: 同じ。AWS のドキュメントによると、8.4 互換版は最新の v3 と同じ Aurora の機能を持つ（違うのは例外の一覧にあるものだけ。[00章](00_setup.md)）
 
 ### 業務の Aurora で見てみるなら
 

@@ -54,10 +54,10 @@ sequenceDiagram
 
 ### 防ぎ方
 
-- **DDL を流す前に、長いトランザクションを探す**: `information_schema.INNODB_TRX` を始まった時刻の古い順に見る（[13章](13_undo_mvcc.md)）
-- **DDL は短い `lock_wait_timeout` で流す**: `SET SESSION lock_wait_timeout = 5` のようにしてから ALTER を流す。5秒で MDL が取れなければ、ALTER のほうがあきらめて `ERROR 1205` になる。巻き込まれる SELECT の待ちも最大5秒で済む。あきらめたら、原因を片付けてから流し直す（実験2）
-- **原因を見つける**: `sys.schema_table_lock_waits` に、待っている接続と原因の接続（`blocking_pid`）が出る。`sql_kill_blocking_connection` の列には原因の接続を切る SQL（`KILL …`）まで書いてある。ただし、切る前に誰の何の処理かを確かめる
-- **トランザクションを短くする**: [13章](13_undo_mvcc.md)と同じく、これがいちばんの予防になる
+- DDL を流す前に、長いトランザクションを探す。`information_schema.INNODB_TRX` を始まった時刻の古い順に見る（[13章](13_undo_mvcc.md)）
+- DDL は短い `lock_wait_timeout` で流す。`SET SESSION lock_wait_timeout = 5` のようにしてから ALTER を流す。5秒で MDL が取れなければ、ALTER のほうがあきらめて `ERROR 1205` になる。巻き込まれる SELECT の待ちも最大5秒で済む。あきらめたら、原因を片付けてから流し直す（実験2）
+- 原因を見つける。`sys.schema_table_lock_waits` に、待っている接続と原因の接続（`blocking_pid`）が出る。`sql_kill_blocking_connection` の列には原因の接続を切る SQL（`KILL …`）まで書いてある。ただし、切る前に誰の何の処理かを確かめる
+- トランザクションを短くする。[13章](13_undo_mvcc.md)と同じく、これがいちばんの予防になる
 
 ### Online DDL: INSTANT・INPLACE・COPY
 
@@ -83,8 +83,8 @@ ALTER TABLE は、やることによって、かかる時間と、その間に�
 
 大きいテーブルで、`INSTANT` ではできず、`INPLACE` や `COPY` だと影響が大きすぎる変更には、外部の道具（gh-ost や pt-online-schema-change）を使うことがある。どちらも「新しい定義のテーブルを別に作って、少しずつ行をコピーして、最後に名前を入れ替える」という考え方になっている。違いは、コピーしている間に元のテーブルに来た変更をどうやって追いかけるか。
 
-- **pt-online-schema-change**: 元のテーブルにトリガーを付けて、変更があるたびに新しいテーブルにも同じ変更をする
-- **gh-ost**: トリガーを使わずに、**binlog を読んで** 変更を追いかける。レプリカのふりをして binlog を受け取る、という点で、第5部の CDC と同じ仕組みになっている
+- pt-online-schema-change: 元のテーブルにトリガーを付けて、変更があるたびに新しいテーブルにも同じ変更をする
+- gh-ost: トリガーを使わずに、**binlog を読んで** 変更を追いかける。レプリカのふりをして binlog を受け取る、という点で、第5部の CDC と同じ仕組みになっている
 
 どちらも最後の名前の入れ替え（RENAME）では短く `EXCLUSIVE` の MDL を取る。だから、長いトランザクションには同じように注意が要る。
 
@@ -267,11 +267,11 @@ DROP DATABASE dba15;
 
 ### 違うところ
 
-- **待機イベントの名前**: メタデータロックの待ちは Database Insights では `synch/cond/sql/MDL_context::COND_wait_status` として出る（v2 と v3）。この待ちが急に増えたら、まず長いトランザクションと、流れている DDL を疑う。原因の接続は画面ではなく `sys.schema_table_lock_waits` などのテーブルで探す
-- **Aurora 独自の高速 DDL**: Aurora MySQL v2 には「ラボモード」で使える独自の高速 DDL があった。v3 ではラボモードがなくなって、MySQL 8.0 の INSTANT DDL に置き換わっている。古い記事で「Aurora の高速 DDL」と書いてあったら、v2 の話だと思って読む
-- **binlog のレプリカ**: Blue/Green デプロイなど binlog のレプリケーションを使っているときは、DDL がグリーン側でも同じ時間かかって遅れる（[30章](30_replication.md)・[32章](32_upgrade.md)）
+- 待機イベントの名前: メタデータロックの待ちは Database Insights では `synch/cond/sql/MDL_context::COND_wait_status` として出る（v2 と v3）。この待ちが急に増えたら、まず長いトランザクションと、流れている DDL を疑う。原因の接続は画面ではなく `sys.schema_table_lock_waits` などのテーブルで探す
+- Aurora 独自の高速 DDL: Aurora MySQL v2 には「ラボモード」で使える独自の高速 DDL があった。v3 ではラボモードがなくなって、MySQL 8.0 の INSTANT DDL に置き換わっている。古い記事で「Aurora の高速 DDL」と書いてあったら、v2 の話だと思って読む
+- binlog のレプリカ: Blue/Green デプロイなど binlog のレプリケーションを使っているときは、DDL がグリーン側でも同じ時間かかって遅れる（[30章](30_replication.md)・[32章](32_upgrade.md)）
 
-- **8.4 互換版**: 同じ。AWS のドキュメントによると、8.4 互換版は最新の v3 と同じ Aurora の機能を持つ（違うのは例外の一覧にあるものだけ。[00章](00_setup.md)）
+- 8.4 互換版: 同じ。AWS のドキュメントによると、8.4 互換版は最新の v3 と同じ Aurora の機能を持つ（違うのは例外の一覧にあるものだけ。[00章](00_setup.md)）
 
 ### 業務の Aurora で見てみるなら
 

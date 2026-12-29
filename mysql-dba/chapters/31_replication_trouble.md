@@ -14,8 +14,8 @@ ROW 形式（[21章](21_binlog_events.md)）では、レプリカは「この行
 
 やり直せないのは、レプリカの中身がソースとずれているとき。そのとき MySQL は勝手に合わせたりせずに、適用を止めて知らせる。ずれる原因は、ほとんどが次の2つ。
 
-- **レプリカで直接書いた**: たとえば、`super_read_only` を外して書いた場合や、レプリカに繋ぐアプリケーションの設定を間違えた場合
-- **レプリカがトランザクションを取りこぼした**: たとえば、前に止まったときに飛ばした場合や、ずれた状態のバックアップからレプリカを作った場合
+- レプリカで直接書いた: たとえば、`super_read_only` を外して書いた場合や、レプリカに繋ぐアプリケーションの設定を間違えた場合
+- レプリカがトランザクションを取りこぼした: たとえば、前に止まったときに飛ばした場合や、ずれた状態のバックアップからレプリカを作った場合
 
 ```mermaid
 flowchart LR
@@ -75,9 +75,9 @@ START REPLICA;
 
 止まっていないレプリカでも、ずれていることがある。止まるのは、ずれた行にたまたま変更が来たときだけ。
 
-- **CHECKSUM TABLE**: ソースとレプリカで `CHECKSUM TABLE t;` を流して、値を比べる。テーブルを全部読むので、大きいテーブルでは重い
-- **pt-table-checksum の考え方**: 行を少しずつ区切って、区切りごとのチェックサムを、ソースで計算してテーブルに書く。その書き込みを文のまま（STATEMENT 形式で）レプリカに流すと、レプリカでも同じ範囲のチェックサムが自分のデータで計算される。区切りごとに比べれば、どこがずれているかが分かる
-- **レプリカだけにある GTID**: レプリカの `gtid_executed` に、ソースにない GTID（ふつうはレプリカ自身の UUID のもの）があれば、それはレプリカで直接書いたトランザクション（errant transaction とも呼ぶ）。`GTID_SUBTRACT(レプリカの gtid_executed, ソースの gtid_executed)` で分かる。この環境の `make state` もこれを見ている
+- CHECKSUM TABLE: ソースとレプリカで `CHECKSUM TABLE t;` を流して、値を比べる。テーブルを全部読むので、大きいテーブルでは重い
+- pt-table-checksum の考え方: 行を少しずつ区切って、区切りごとのチェックサムを、ソースで計算してテーブルに書く。その書き込みを文のまま（STATEMENT 形式で）レプリカに流すと、レプリカでも同じ範囲のチェックサムが自分のデータで計算される。区切りごとに比べれば、どこがずれているかが分かる
+- レプリカだけにある GTID: レプリカの `gtid_executed` に、ソースにない GTID（ふつうはレプリカ自身の UUID のもの）があれば、それはレプリカで直接書いたトランザクション（errant transaction とも呼ぶ）。`GTID_SUBTRACT(レプリカの gtid_executed, ソースの gtid_executed)` で分かる。この環境の `make state` もこれを見ている
 
 ### 作り直す: clone プラグイン
 
@@ -277,12 +277,12 @@ DROP DATABASE IF EXISTS dba31;
 
 ### 違うところ
 
-- **飛ばすにはストアドプロシージャを使う**: `CALL mysql.rds_skip_repl_error;` で、今のエラーを1つ飛ばす。GTID を使っているなら、`CALL mysql.rds_skip_transaction_with_gtid('…');` で GTID を指定して飛ばすよう、AWS は勧めている
-- **作り直すには Aurora のクローンを使える**: Aurora のクローンは、ストレージのコピーオンライトで作るので、データを写さずにすぐ作れる。binlog レプリケーションの相手を作り直すときは、クローンを作って、そのクローンの binlog の位置（イベントやエラーログに出る）から、`mysql.rds_set_external_source` と `mysql.rds_start_replication` で繋ぎ直す
-- **クラスターの中のリーダーには、この章のエラーは起きない**: リーダーは binlog を使わず、ライターと同じストレージを読んでいる（[30章](30_replication.md)）
-- **Blue/Green のグリーン側は最初から書き込めない**: Aurora MySQL 3 では、作ったグリーン側のクラスターは書き込みを受け付けない（`read_only`）。AWS はテストの間も読み取り専用にしておくよう勧めている。書き込むと、ブルーから流れてくる変更とぶつかって（この章の 1062 や 1032）、切り替えた後の本番にも意図しないデータが残るため。ただし、`CONNECTION_ADMIN` の権限を持つユーザー（マスターユーザーを含む）は `read_only` でも書けてしまう（[30章](30_replication.md)の `read_only` と `super_read_only` の違い）
+- 飛ばすにはストアドプロシージャを使う。`CALL mysql.rds_skip_repl_error;` で、今のエラーを1つ飛ばす。GTID を使っているなら、`CALL mysql.rds_skip_transaction_with_gtid('…');` で GTID を指定して飛ばすよう、AWS は勧めている
+- 作り直すには Aurora のクローンを使える。Aurora のクローンは、ストレージのコピーオンライトで作るので、データを写さずにすぐ作れる。binlog レプリケーションの相手を作り直すときは、クローンを作って、そのクローンの binlog の位置（イベントやエラーログに出る）から、`mysql.rds_set_external_source` と `mysql.rds_start_replication` で繋ぎ直す
+- クラスターの中のリーダーには、この章のエラーは起きない。リーダーは binlog を使わず、ライターと同じストレージを読んでいる（[30章](30_replication.md)）
+- Blue/Green のグリーン側は最初から書き込めない。Aurora MySQL 3 では、作ったグリーン側のクラスターは書き込みを受け付けない（`read_only`）。AWS はテストの間も読み取り専用にしておくよう勧めている。書き込むと、ブルーから流れてくる変更とぶつかって（この章の 1062 や 1032）、切り替えた後の本番にも意図しないデータが残るため。ただし、`CONNECTION_ADMIN` の権限を持つユーザー（マスターユーザーを含む）は `read_only` でも書けてしまう（[30章](30_replication.md)の `read_only` と `super_read_only` の違い）
 
-- **8.4 互換版**: Aurora の仕組みと、`mysql.rds_skip_repl_error` などの手続きの使い方は同じ（[00章](00_setup.md)）。ただし MySQL 8.4 では古い名前の文（`SHOW SLAVE STATUS` など）は構文のエラー（1064）になる（[32章](32_upgrade.md)）
+- 8.4 互換版: Aurora の仕組みと、`mysql.rds_skip_repl_error` などの手続きの使い方は同じ（[00章](00_setup.md)）。ただし MySQL 8.4 では古い名前の文（`SHOW SLAVE STATUS` など）は構文のエラー（1064）になる（[32章](32_upgrade.md)）
 
 ### 業務の Aurora で見てみるなら
 
